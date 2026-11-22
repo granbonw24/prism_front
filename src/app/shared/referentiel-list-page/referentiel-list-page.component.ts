@@ -11,6 +11,7 @@ import {
 } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
+  WORKFLOW_DEEP_LINK_RESOURCE_PARAM,
   clearWorkflowDeepLinkQueryParams,
   readWorkflowDeepLinkRecordId,
   readWorkflowDeepLinkTab,
@@ -208,6 +209,8 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
   detailFields: MenaRecordDetailField[] = [];
   detailSubtitle = '';
   detailRecordId: number | string | null = null;
+  /** Ligne source du détail (actions workflow dans la modale). */
+  detailSourceRow: Record<string, unknown> | null = null;
   historyOpen = false;
   fieldOptions: Record<string, Array<{ value: string | number; label: string }>> = {};
 
@@ -746,6 +749,20 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
     return 'Détails de l’enregistrement';
   }
 
+  get detailShowWorkflowValidate(): boolean {
+    const row = this.detailSourceRow;
+    return row != null && this.hasWorkflow && this.canValidateWorkflow(row);
+  }
+
+  get detailShowWorkflowReject(): boolean {
+    const row = this.detailSourceRow;
+    return row != null && this.hasWorkflow && this.canRejectOrReturnWorkflow(row);
+  }
+
+  get detailShowWorkflowReturn(): boolean {
+    return this.detailShowWorkflowReject;
+  }
+
   get formModalTitle(): string {
     if (!this.hasCreateForm) {
       return this.formMode === 'edit' ? 'Modifier' : 'Ajout';
@@ -1114,6 +1131,7 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
     this.detailFields = [];
     this.detailSubtitle = this.buildDeleteLabel(row);
     this.detailRecordId = id;
+    this.detailSourceRow = row;
     const url = `${this.apiBaseUrl}${this.apiPath}/${encodeURIComponent(String(id))}`;
     this.http.get<Record<string, unknown>>(url).subscribe({
       next: (full) => {
@@ -1133,6 +1151,7 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
     this.detailFields = [];
     this.detailSubtitle = '';
     this.detailRecordId = null;
+    this.detailSourceRow = null;
   }
 
   openHistoryFromDetail(): void {
@@ -2088,13 +2107,25 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
     }
     this.workflowDeepLinkPending = false;
     this.workflowQueueTab = readWorkflowDeepLinkTab(this.route);
+    const resourceHint = this.route.snapshot.queryParamMap.get(WORKFLOW_DEEP_LINK_RESOURCE_PARAM)?.trim();
+    if (resourceHint && this.apiPath && resourceHint !== this.apiPath.trim()) {
+      clearWorkflowDeepLinkQueryParams(this.route, this.router);
+      return;
+    }
     const row = this.rows.find((candidate) => Number(this.resolveRowId(candidate)) === recordId);
     if (!row) {
       clearWorkflowDeepLinkQueryParams(this.route, this.router);
       return;
     }
-    if (this.hasCreateForm && this.canUpdateRecord && this.isWorkflowEditable(row)) {
+    const tab = this.workflowQueueTab;
+    if (tab === 'ACTION' && this.canValidateWorkflow(row)) {
+      this.openDetails(row);
+    } else if (tab === 'RENVOYE' && this.hasCreateForm && this.canUpdateRecord && this.isWorkflowEditable(row)) {
       this.openEditModal(row);
+    } else if (this.hasCreateForm && this.canUpdateRecord && this.isWorkflowEditable(row)) {
+      this.openEditModal(row);
+    } else if (this.canValidateWorkflow(row)) {
+      this.openDetails(row);
     } else {
       this.openDetails(row);
     }

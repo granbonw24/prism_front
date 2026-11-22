@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, Input } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { workflowReturnCorrectQueryParams } from '@core/workflow/workflow-deep-link.util';
+import { workflowPendingValidateQueryParams } from '@core/workflow/workflow-deep-link.util';
 import {
   formatReturnAlertDate,
   groupReturnAlertsByModule,
@@ -25,7 +25,7 @@ export class MenaWorkflowPendingAlertComponent {
   readonly itemTitle = workflowReturnItemTitle;
 
   correctQueryParams(item: (WorkflowReturnAlert['items'][number])): Record<string, string> {
-    return { ...workflowReturnCorrectQueryParams(item), workflowTab: 'ACTION' };
+    return workflowPendingValidateQueryParams(item);
   }
 
   get total(): number {

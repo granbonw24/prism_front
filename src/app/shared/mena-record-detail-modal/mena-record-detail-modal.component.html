@@ -43,8 +43,45 @@
         </div>
         <p *ngIf="!loading && !fields.length" class="text-muted mb-0">Aucune donnée à afficher.</p>
       </div>
-      <div class="modal-footer border-0 pt-0">
-        <button type="button" class="btn btn-outline-secondary btn-sm" (click)="onClose()" [disabled]="loading">
+      <div class="modal-footer border-0 pt-0 flex-wrap justify-content-between">
+        <div
+          class="d-flex flex-wrap mena-record-detail-modal__workflow-actions"
+          *ngIf="showWorkflowValidate || showWorkflowReject || showWorkflowReturn"
+        >
+          <button
+            *ngIf="showWorkflowValidate"
+            type="button"
+            class="btn btn-success btn-sm mr-1 mb-1"
+            (click)="workflowValidateRequested.emit()"
+            [disabled]="loading || workflowBusy"
+          >
+            Valider
+          </button>
+          <button
+            *ngIf="showWorkflowReturn"
+            type="button"
+            class="btn btn-warning btn-sm mr-1 mb-1"
+            (click)="workflowReturnRequested.emit()"
+            [disabled]="loading || workflowBusy"
+          >
+            Retourner
+          </button>
+          <button
+            *ngIf="showWorkflowReject"
+            type="button"
+            class="btn btn-outline-danger btn-sm mb-1"
+            (click)="workflowRejectRequested.emit()"
+            [disabled]="loading || workflowBusy"
+          >
+            Rejeter
+          </button>
+        </div>
+        <button
+          type="button"
+          class="btn btn-outline-secondary btn-sm ml-auto mb-1"
+          (click)="onClose()"
+          [disabled]="loading || workflowBusy"
+        >
           Fermer
         </button>
       </div>

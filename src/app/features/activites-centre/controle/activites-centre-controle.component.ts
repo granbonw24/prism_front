@@ -204,6 +204,7 @@ export class ActivitesCentreControleComponent implements OnInit {
   formOpen = false;
   formMode: 'create' | 'edit' = 'create';
   editingId: number | null = null;
+  editingRow: ControleRow | null = null;
   historyOpen = false;
   historyRecordId: number | null = null;
   form: ControleForm = this.emptyForm();
@@ -362,6 +363,7 @@ export class ActivitesCentreControleComponent implements OnInit {
   openCreate(): void {
     this.formMode = 'create';
     this.editingId = null;
+    this.editingRow = null;
     this.form = this.emptyForm();
     if (this.filterAlphaId !== '') {
       this.form.idAlpha = this.filterAlphaId;
@@ -375,6 +377,7 @@ export class ActivitesCentreControleComponent implements OnInit {
     if (!this.canEdit || this.isLocked(row)) return;
     this.formMode = 'edit';
     this.editingId = row.id ?? null;
+    this.editingRow = row;
     this.form = this.formFromRow(row);
     this.formOpen = true;
     this.errorMessage = null;
@@ -384,6 +387,7 @@ export class ActivitesCentreControleComponent implements OnInit {
   closeForm(): void {
     this.formOpen = false;
     this.saving = false;
+    this.editingRow = null;
   }
 
   openHistory(recordId: number | null): void {
@@ -894,7 +898,11 @@ export class ActivitesCentreControleComponent implements OnInit {
     this.workflowQueueTab = readWorkflowDeepLinkTab(this.route);
     const row = this.rows.find((candidate) => candidate.id === recordId);
     if (row) {
-      this.openEdit(row);
+      if (this.workflowQueueTab === 'ACTION' && this.canValidateRow(row)) {
+        this.openEdit(row);
+      } else if (this.canEdit && !this.isLocked(row)) {
+        this.openEdit(row);
+      }
     }
     clearWorkflowDeepLinkQueryParams(this.route, this.router);
   }

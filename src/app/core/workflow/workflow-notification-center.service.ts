@@ -4,7 +4,7 @@ import { API_BASE_URL } from '@core/tokens/api-base-url.token';
 import type { AuthSession } from '@core/models/auth.models';
 import { TokenStorageService } from '@services/token-storage.service';
 import { BehaviorSubject, Observable, catchError, map, of } from 'rxjs';
-import { workflowReturnCorrectQueryParams } from './workflow-deep-link.util';
+import { workflowPendingValidateQueryParams, workflowReturnCorrectQueryParams } from './workflow-deep-link.util';
 import {
   listPathForWorkflowReturn,
   workflowReturnItemTitle,
@@ -101,7 +101,7 @@ export class WorkflowNotificationCenterService {
       entries.push(toEntry('return', item));
     }
     for (const item of pending.items) {
-      const params = { ...workflowReturnCorrectQueryParams(item), workflowTab: 'ACTION' };
+      const params = workflowPendingValidateQueryParams(item);
       entries.push({
         kind: 'pending',
         title: workflowReturnItemTitle(item),

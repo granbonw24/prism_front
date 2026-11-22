@@ -363,7 +363,14 @@
   [loading]="detailLoading"
   [fields]="detailFields"
   [showHistory]="hasWorkflow"
+  [showWorkflowValidate]="detailShowWorkflowValidate"
+  [showWorkflowReject]="detailShowWorkflowReject"
+  [showWorkflowReturn]="detailShowWorkflowReturn"
+  [workflowBusy]="workflowSubmittingId != null"
   (historyRequested)="openHistoryFromDetail()"
+  (workflowValidateRequested)="detailSourceRow && validateWorkflowRow(detailSourceRow)"
+  (workflowRejectRequested)="detailSourceRow && openWorkflowDecision(detailSourceRow, 'rejeter')"
+  (workflowReturnRequested)="detailSourceRow && openWorkflowDecision(detailSourceRow, 'retourner')"
   (closed)="closeDetails()"
 />
 

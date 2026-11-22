@@ -25,9 +25,16 @@ export class MenaRecordDetailModalComponent {
   @Input() fields: MenaRecordDetailField[] = [];
   /** Affiche le bouton Historique (workflow multi-validation). */
   @Input() showHistory = false;
+  @Input() showWorkflowValidate = false;
+  @Input() showWorkflowReject = false;
+  @Input() showWorkflowReturn = false;
+  @Input() workflowBusy = false;
 
   @Output() closed = new EventEmitter<void>();
   @Output() historyRequested = new EventEmitter<void>();
+  @Output() workflowValidateRequested = new EventEmitter<void>();
+  @Output() workflowRejectRequested = new EventEmitter<void>();
+  @Output() workflowReturnRequested = new EventEmitter<void>();
 
   onClose(): void {
     this.closed.emit();

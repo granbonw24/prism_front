@@ -6,6 +6,13 @@ export const WORKFLOW_DEEP_LINK_RECORD_PARAM = 'workflowRecordId';
 export const WORKFLOW_DEEP_LINK_TAB_PARAM = 'workflowTab';
 export const WORKFLOW_DEEP_LINK_RESOURCE_PARAM = 'workflowResource';
 
+/** Deep link validateur : file « À valider » + fiche ciblée. */
+export function workflowPendingValidateQueryParams(
+  item: WorkflowReturnAlertItem,
+): Record<string, string> {
+  return { ...workflowReturnCorrectQueryParams(item), [WORKFLOW_DEEP_LINK_TAB_PARAM]: 'ACTION' };
+}
+
 export function workflowReturnCorrectQueryParams(
   item: WorkflowReturnAlertItem,
 ): Record<string, string> {

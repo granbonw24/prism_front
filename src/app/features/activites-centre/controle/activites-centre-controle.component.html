@@ -314,9 +314,24 @@
           <i class="fas fa-history mr-1" aria-hidden="true"></i>
           Historique
         </button>
-        <div class="ml-auto">
-          <button type="button" class="btn btn-light mr-2" (click)="closeForm()" [disabled]="saving">Annuler</button>
-          <button type="button" class="btn btn-primary" (click)="save()" [disabled]="saving">
+        <div class="ml-auto d-flex flex-wrap justify-content-end align-items-center">
+          <button
+            *ngIf="editingRow && canValidateRow(editingRow)"
+            type="button"
+            class="btn btn-success btn-sm mr-2 mb-1"
+            (click)="validateRow(editingRow)"
+            [disabled]="saving"
+          >
+            Valider
+          </button>
+          <button type="button" class="btn btn-light mr-2 mb-1" (click)="closeForm()" [disabled]="saving">Annuler</button>
+          <button
+            *ngIf="canEdit && !(editingRow && canValidateRow(editingRow))"
+            type="button"
+            class="btn btn-primary mb-1"
+            (click)="save()"
+            [disabled]="saving"
+          >
             {{ saving ? 'Enregistrement...' : 'Enregistrer' }}
           </button>
         </div>
