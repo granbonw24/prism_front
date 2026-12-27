@@ -30,6 +30,21 @@
     </div>
   </div>
 
+  <app-mena-workflow-queue-toolbar
+    *ngIf="!loading"
+    [rows]="rows"
+    [session]="auth.currentSession"
+    [activeTab]="workflowQueueTab"
+    (activeTabChange)="workflowQueueTab = $event"
+    [filterCentreId]="filterAlphaId"
+    (filterCentreIdChange)="filterAlphaId = $event"
+    [filterConseiller]="workflowFilterConseiller"
+    (filterConseillerChange)="workflowFilterConseiller = $event"
+    [centreOptions]="workflowCentreFilterOptions"
+    [conseillerOptions]="workflowConseillerFilterOptions"
+    [disabled]="loading"
+  />
+
   <div class="card border-0 shadow-sm">
     <div class="card-header bg-white border-bottom-0 py-3">
       <h6 class="m-0 font-weight-bold text-primary">Liste des évaluations périodiques</h6>
@@ -55,7 +70,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let row of filteredRows">
+            <tr *ngFor="let row of listPager.slice(filteredRows)">
               <td class="text-muted">{{ row.id }}</td>
               <td>
                 <span class="badge" [ngClass]="validationClass(row)" [title]="workflowDecisionTooltip(row)">{{ validationLabel(row) }}</span>
@@ -134,6 +149,15 @@
           </tbody>
         </table>
       </div>
+      <app-mena-pagination
+        class="d-block px-2 pb-2"
+        [page]="listPager.effectivePage(filteredRows.length)"
+        [size]="listPager.size"
+        [totalElements]="filteredRows.length"
+        unitLabel="ligne(s)"
+        (pageChange)="listPager.page = $event"
+        (sizeChange)="listPager.setSize($event)"
+      />
     </div>
   </div>
 
@@ -152,6 +176,8 @@
             <app-mena-searchable-select [loading]="loading"
               [(ngModel)]="form.idAlpha"
               [options]="menaAlphaFormOptions()"
+              [remoteSearch]="alphaLookup.search"
+              placeholder="Rechercher un centre (nom ou code)…"
               [disabled]="saving"
             />
           </div>

@@ -1,1 +1,19 @@
 <router-outlet />
+
+@if (offline) {
+  <div class="mena-app-banner mena-app-banner--offline" role="status" aria-live="polite">
+    <i class="fas fa-wifi" aria-hidden="true"></i>
+    <span>Pas de connexion internet. Vos enregistrements ne pourront pas être envoyés tant que la connexion n'est pas revenue.</span>
+  </div>
+}
+
+@if (updateAvailable) {
+  <div class="mena-app-banner mena-app-banner--update" role="status" aria-live="polite">
+    <i class="fas fa-sync-alt" aria-hidden="true"></i>
+    <span>Une nouvelle version de SIM-AENF est disponible.</span>
+    <span class="mena-app-banner__actions">
+      <button type="button" class="btn btn-sm btn-light" (click)="applyUpdate()">Mettre à jour</button>
+      <button type="button" class="btn btn-sm btn-link text-white" (click)="dismissUpdate()">Plus tard</button>
+    </span>
+  </div>
+}

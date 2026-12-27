@@ -234,6 +234,11 @@ export type CentreRow = {
   enregistrePar?: string | null;
   /** Nom affiché du conseiller (prénoms + nom). */
   conseillerNom?: string | null;
+  /** Libellés d'affichage fournis par l'API de liste (évite de télécharger les référentiels). */
+  libelleLocalite?: string | null;
+  libelleIep?: string | null;
+  libelleNature?: string | null;
+  libellePromoteur?: string | null;
   /** Nom affiché du coordonnateur de l’IEP (référent géographique, listes centres). */
   coordonnateurNom?: string | null;
 };

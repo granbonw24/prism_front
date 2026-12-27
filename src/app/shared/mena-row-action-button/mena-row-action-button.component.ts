@@ -37,6 +37,26 @@ export class MenaRowActionButtonComponent {
     return (this.ariaLabel ?? this.title).trim() || this.variant;
   }
 
+  /** Libellé texte affiché à côté de l'icône quand la liste passe en mode fiche. */
+  get visibleLabel(): string {
+    // Bouton désactivé : le titre explique la raison (infobulle) ; le libellé reste l'action.
+    const explicit = this.disabled ? '' : (this.title || this.ariaLabel || '').trim();
+    if (explicit && explicit.length <= 40) return explicit;
+    const defaults: Record<MenaRowActionVariant, string> = {
+      detail: 'Voir',
+      history: 'Historique',
+      edit: 'Modifier',
+      submit: 'Soumettre',
+      validate: 'Valider',
+      refuse: 'Rejeter',
+      return: 'Renvoyer',
+      delete: 'Supprimer',
+      activate: 'Activer',
+      deactivate: 'Désactiver',
+    };
+    return defaults[this.variant] ?? this.variant;
+  }
+
   get useLink(): boolean {
     const rl = this.routerLink;
     if (rl === null || rl === undefined) {

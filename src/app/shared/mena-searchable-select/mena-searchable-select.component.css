@@ -138,3 +138,12 @@
 .mena-searchable-select--disabled {
   opacity: 0.65;
 }
+
+.mena-searchable-select__more {
+  padding: 0.4rem 0.75rem;
+  font-size: 0.8rem;
+  font-style: italic;
+  color: #6c757d;
+  border-top: 1px solid #e9ecef;
+  cursor: default;
+}

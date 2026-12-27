@@ -18,6 +18,7 @@ import {
   ADMIN_MENU_FEATURES,
   APPRENANT_MENU_FEATURES,
   CENTRES_MENU_FEATURES,
+  canAccessSuiviConseiller,
   canViewAnyMenuFeature,
   canViewMenuFeature,
 } from '@core/rbac/menu-rbac.util';
@@ -125,7 +126,7 @@ export class MenuComponent implements OnInit, OnDestroy {
       { id: 'activites-centre', prefixes: ['/activites-centre', '/visites'] },
       { id: 'activites-visite', prefixes: ['/activites-centre/visite', '/visites'] },
       { id: 'administration', prefixes: ['/administration'] },
-      { id: 'admin-gestion', prefixes: ['/administration/utilisateurs'] },
+      { id: 'admin-gestion', prefixes: ['/administration/utilisateurs', '/administration/portefeuilles'] },
       { id: 'admin-securite', prefixes: ['/administration/acteurs', '/administration/role-permissions'] },
       { id: 'parametrage', prefixes: this.parametragePrefixes() },
       ...this.referentielGroupsAll.map((g) => ({
@@ -252,6 +253,10 @@ export class MenuComponent implements OnInit, OnDestroy {
     return canViewMenuFeature(this.auth, MENU_FEATURES.ADMIN_UTILISATEURS);
   }
 
+  canViewAdminPortefeuilles(): boolean {
+    return canViewMenuFeature(this.auth, MENU_FEATURES.ADMIN_PORTEFEUILLES);
+  }
+
   canViewAdminSecurite(): boolean {
     return (
       canViewMenuFeature(this.auth, MENU_FEATURES.ADMIN_ACTEURS) ||
@@ -272,12 +277,7 @@ export class MenuComponent implements OnInit, OnDestroy {
   }
 
   canViewSuiviConseiller(): boolean {
-    return (
-      canViewMenuFeature(this.auth, MENU_FEATURES.SUIVI_CONSEILLER) ||
-      canViewMenuFeature(this.auth, MENU_FEATURES.POINTS_VISITES) ||
-      this.auth.hasPermission(`${MENU_FEATURES.POINTS_VISITES}:CREER`) ||
-      this.auth.hasPermission(`${MENU_FEATURES.VALIDATION_VISITES_CONSEILLER}:VALIDER`)
-    );
+    return canAccessSuiviConseiller(this.auth);
   }
 
   canViewSuiviSuperviseur(): boolean {

@@ -1,3 +1,5 @@
+import { ClientPager } from '@shared/mena-pagination/client-pager';
+import { MenaPaginationComponent } from '@shared/mena-pagination/mena-pagination.component';
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { unwrapListBody } from '@core/http/unwrap-spring-page';
@@ -8,6 +10,7 @@ import { Component, Inject, OnInit } from '@angular/core';
 import {
   clearWorkflowDeepLinkQueryParams,
   readWorkflowDeepLinkRecordId,
+  readWorkflowDeepLinkTab,
 } from '@core/workflow/workflow-deep-link.util';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
@@ -54,6 +57,7 @@ import {
 } from '@features/activites-centre/activites-centre-select.util';
 import { MenaRowActionButtonComponent } from '@shared/mena-row-action-button/mena-row-action-button.component';
 import { MenaLoadingComponent } from '@shared/mena-loading/mena-loading.component';
+import { AlphaCentreLookup } from '../alpha-centre-lookup';
 import { MenaSearchableSelectComponent } from '@shared/mena-searchable-select/mena-searchable-select.component';
 import {
   sortByLabel,
@@ -68,6 +72,7 @@ import {
   groupEvaluationThemesByFamily,
   type EvaluationThemeFamily,
 } from './evaluation-theme-family.util';
+import { confirmEditOfOtherAuthor } from '@core/workflow/other-author-edit-confirm.util';
 
 type Ref = {
   id?: number | null;
@@ -147,6 +152,7 @@ type EvaluationForm = {
   standalone: true,
   imports: [
     MenaLoadingComponent,
+    MenaPaginationComponent,
     CommonModule,
     FormsModule,
     MenaRowActionButtonComponent,
@@ -163,7 +169,12 @@ export class ActivitesCentreEvaluationComponent implements OnInit {
   readonly typeOptions: TypeEvaluation[] = ['FORMATIVE', 'SOMMATIVE', 'CERTIFICATIVE'];
 
   rows: EvaluationRow[] = [];
-  alphas: AlphaOption[] = [];
+  /** Centres Alpha connus (fiches chargées, recherches, lien direct) : plus de téléchargement complet. */
+  readonly alphaLookup: AlphaCentreLookup;
+
+  get alphas(): AlphaOption[] {
+    return this.alphaLookup.known as AlphaOption[];
+  }
   periodes: Ref[] = [];
   niveaux: Ref[] = [];
   themes: Ref[] = [];
@@ -183,6 +194,9 @@ export class ActivitesCentreEvaluationComponent implements OnInit {
   formMode: 'create' | 'edit' = 'create';
   editingId: number | null = null;
   searchText = '';
+  workflowQueueTab: WorkflowQueueTab = 'ACTION';
+  filterAlphaId: number | '' = '';
+  workflowFilterConseiller = '';
   errorMessage: string | null = null;
   successMessage: string | null = null;
   form: EvaluationForm = this.emptyForm();
@@ -194,7 +208,9 @@ export class ActivitesCentreEvaluationComponent implements OnInit {
     private readonly route: ActivatedRoute,
     private readonly router: Router,
     @Inject(API_BASE_URL) private readonly apiBaseUrl: string,
-  ) {}
+  ) {
+    this.alphaLookup = new AlphaCentreLookup(http, apiBaseUrl);
+  }
 
   get workflowConseillerFilterOptions() {
     return collectConseillerFilterOptions(this.rows as Record<string, unknown>[]);
@@ -264,10 +280,27 @@ export class ActivitesCentreEvaluationComponent implements OnInit {
     return validateurCentralDisplayName(row);
   }
 
+  /** Pagination de la liste (côté navigateur, après filtrage). */
+  readonly listPager = new ClientPager(20);
+
   get filteredRows(): EvaluationRow[] {
     const q = this.searchText.trim().toLowerCase();
-    if (!q) return this.rows;
-    return this.rows.filter((row) =>
+    // Même file de travail que Contrôle / Visite : onglet, centre et conseiller (barre d'onglets workflow).
+    const queued = this.rows.filter((row) => {
+      const record = row as Record<string, unknown>;
+      if (this.filterAlphaId !== '' && this.alphaOptionId(row.alpha ?? {}) !== this.filterAlphaId) {
+        return false;
+      }
+      if (readWorkflowQueueTab(record) && !rowMatchesWorkflowTab(record, this.workflowQueueTab)) {
+        return false;
+      }
+      if (this.workflowFilterConseiller && resolveRowConseillerLogin(record) !== this.workflowFilterConseiller) {
+        return false;
+      }
+      return true;
+    });
+    if (!q) return queued;
+    return queued.filter((row) =>
       [
         row.id,
         this.refLabel(row.alpha),
@@ -314,16 +347,13 @@ export class ActivitesCentreEvaluationComponent implements OnInit {
     this.errorMessage = null;
     forkJoin({
       evaluations: this.http.get<unknown>(`${this.apiBaseUrl}/api/evaluation`),
-      alphas: this.http.get<unknown>(`${this.apiBaseUrl}/api/alpha`, {
-        params: { page: '0', size: '2000' },
-      }),
       periodes: this.http.get<unknown>(`${this.apiBaseUrl}/api/PeriodeActivites`),
       niveaux: this.http.get<unknown>(`${this.apiBaseUrl}/api/niveaux-evaluation`),
       themes: this.http.get<unknown>(`${this.apiBaseUrl}/api/themes-evaluation`),
     }).subscribe({
-      next: ({ evaluations, alphas, periodes, niveaux, themes }) => {
+      next: ({ evaluations, periodes, niveaux, themes }) => {
         this.rows = unwrapListBody(evaluations) as EvaluationRow[];
-        this.alphas = sortByLabel(unwrapListBody(alphas) as AlphaOption[], (a) => this.alphaOptionLabel(a));
+        this.alphaLookup.rememberFromRows(this.rows.map((r) => r.alpha));
         this.periodes = sortActivitesRefs(unwrapListBody(periodes) as Ref[]);
         this.niveaux = sortActivitesRefs(unwrapListBody(niveaux) as Ref[]);
         this.themes = sortActivitesRefs(unwrapListBody(themes) as Ref[]);
@@ -348,6 +378,7 @@ export class ActivitesCentreEvaluationComponent implements OnInit {
 
   openEdit(row: EvaluationRow): void {
     if (!this.canEdit || this.isLocked(row)) return;
+    if (!confirmEditOfOtherAuthor(this.auth, row as unknown as Record<string, unknown>)) return;
     this.formMode = 'edit';
     this.editingId = row.id ?? null;
     this.form = {
@@ -909,6 +940,7 @@ export class ActivitesCentreEvaluationComponent implements OnInit {
       return;
     }
     this.workflowDeepLinkPending = false;
+    this.workflowQueueTab = readWorkflowDeepLinkTab(this.route);
     const row = this.rows.find((candidate) => candidate.id === recordId);
     if (row) {
       this.openEdit(row);

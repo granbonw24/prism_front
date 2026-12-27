@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { MENU_FEATURES } from '@core/config/menu-rbac.config';
+import { suiviConseillerGuard } from '@core/guards/suivi-conseiller.guard';
 import { withMenuPermission } from '@core/routing/route-permissions';
 import { ActivitesCentreVisiteDetailComponent } from '@features/activites-centre/visite-detail/activites-centre-visite-detail.component';
 import { ActivitesCentreVisiteComponent } from '@features/activites-centre/visite/activites-centre-visite.component';
@@ -7,22 +8,19 @@ import { VisitesListComponent } from '@features/visites/visites-list.component';
 
 /** Menu ACTIVITES CENTRE : routes Visite + redirections depuis les anciens liens `/visites`. */
 export const visitesFeatureRoutes: Routes = [
-  withMenuPermission(
-    {
-      path: 'activites-centre/visite/detail/:id',
-      component: ActivitesCentreVisiteDetailComponent,
-      data: { title: 'ACTIVITES CENTRE — Visite — Détail' },
-    },
-    MENU_FEATURES.SUIVI_CONSEILLER,
-  ),
-  withMenuPermission(
-    {
-      path: 'activites-centre/visite/conseiller',
-      component: ActivitesCentreVisiteComponent,
-      data: { title: 'ACTIVITES CENTRE — Visite — Suivi du conseiller', mode: 'conseiller' },
-    },
-    MENU_FEATURES.SUIVI_CONSEILLER,
-  ),
+  // « Suivi conseiller » : conseiller (saisie), coordonnateur et validateurs suivants (voir canAccessSuiviConseiller).
+  {
+    path: 'activites-centre/visite/detail/:id',
+    component: ActivitesCentreVisiteDetailComponent,
+    canActivate: [suiviConseillerGuard],
+    data: { title: 'ACTIVITES CENTRE — Visite — Détail' },
+  },
+  {
+    path: 'activites-centre/visite/conseiller',
+    component: ActivitesCentreVisiteComponent,
+    canActivate: [suiviConseillerGuard],
+    data: { title: 'ACTIVITES CENTRE — Visite — Suivi du conseiller', mode: 'conseiller' },
+  },
   withMenuPermission(
     {
       path: 'activites-centre/visite/superviseur',

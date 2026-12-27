@@ -1,3 +1,5 @@
+import { ClientPager } from '@shared/mena-pagination/client-pager';
+import { MenaPaginationComponent } from '@shared/mena-pagination/mena-pagination.component';
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { unwrapListBody } from '@core/http/unwrap-spring-page';
@@ -59,7 +61,9 @@ import { MenaLoadingComponent } from '@shared/mena-loading/mena-loading.componen
 import { MenaSearchableSelectComponent } from '@shared/mena-searchable-select/mena-searchable-select.component';
 import { MenaContextDashboardComponent } from '@shared/mena-context-dashboard/mena-context-dashboard.component';
 import { MenaSaisieWorkflowHistoryModalComponent } from '@shared/mena-saisie-workflow-history-modal/mena-saisie-workflow-history-modal.component';
+import { AlphaCentreLookup } from '../alpha-centre-lookup';
 import { sortByLabel, toMenaSelectOptions } from '@shared/mena-searchable-select/mena-select-options.util';
+import { confirmEditOfOtherAuthor } from '@core/workflow/other-author-edit-confirm.util';
 
 type Ref = {
   id?: number | null;
@@ -166,6 +170,7 @@ const DAYS: Array<{ value: string; label: string }> = [
   standalone: true,
   imports: [
     MenaLoadingComponent,
+    MenaPaginationComponent,
     CommonModule,
     FormsModule,
     MenaRowActionButtonComponent,
@@ -179,7 +184,12 @@ const DAYS: Array<{ value: string; label: string }> = [
 })
 export class ActivitesCentreControleComponent implements OnInit {
   rows: ControleRow[] = [];
-  alphas: AlphaOption[] = [];
+  /** Centres Alpha connus (fiches chargées, recherches, lien direct) : plus de téléchargement complet. */
+  readonly alphaLookup: AlphaCentreLookup;
+
+  get alphas(): AlphaOption[] {
+    return this.alphaLookup.known as AlphaOption[];
+  }
   periodes: Ref[] = [];
   niveaux: Ref[] = [];
   manuels: Ref[] = [];
@@ -216,7 +226,9 @@ export class ActivitesCentreControleComponent implements OnInit {
     private readonly route: ActivatedRoute,
     private readonly router: Router,
     @Inject(API_BASE_URL) private readonly apiBaseUrl: string,
-  ) {}
+  ) {
+    this.alphaLookup = new AlphaCentreLookup(http, apiBaseUrl);
+  }
 
   get workflowConseillerFilterOptions() {
     return collectConseillerFilterOptions(this.rows as Record<string, unknown>[]);
@@ -286,6 +298,9 @@ export class ActivitesCentreControleComponent implements OnInit {
     return validateurCentralDisplayName(row);
   }
 
+  /** Pagination de la liste (côté navigateur, après filtrage). */
+  readonly listPager = new ClientPager(20);
+
   get filteredRows(): ControleRow[] {
     const q = this.searchText.trim().toLowerCase();
     return this.rows.filter((row) => {
@@ -337,16 +352,13 @@ export class ActivitesCentreControleComponent implements OnInit {
     this.errorMessage = null;
     forkJoin({
       controles: this.http.get<unknown>(`${this.apiBaseUrl}/api/controle`),
-      alphas: this.http.get<unknown>(`${this.apiBaseUrl}/api/alpha`, {
-        params: { page: '0', size: '2000' },
-      }),
       periodes: this.http.get<unknown>(`${this.apiBaseUrl}/api/PeriodeActivites`),
       niveaux: this.http.get<unknown>(`${this.apiBaseUrl}/api/niveaualpha`),
       manuels: this.http.get<unknown>(`${this.apiBaseUrl}/api/manuels`),
     }).subscribe({
-      next: ({ controles, alphas, periodes, niveaux, manuels }) => {
+      next: ({ controles, periodes, niveaux, manuels }) => {
         this.rows = unwrapListBody(controles) as ControleRow[];
-        this.alphas = sortByLabel(unwrapListBody(alphas) as AlphaOption[], (a) => this.alphaOptionLabel(a));
+        this.alphaLookup.rememberFromRows(this.rows.map((r) => r.alpha));
         this.periodes = sortActivitesRefs(unwrapListBody(periodes) as Ref[]);
         this.niveaux = sortActivitesRefs(unwrapListBody(niveaux) as Ref[]);
         this.manuels = sortActivitesRefs(unwrapListBody(manuels) as Ref[]);
@@ -375,6 +387,7 @@ export class ActivitesCentreControleComponent implements OnInit {
 
   openEdit(row: ControleRow): void {
     if (!this.canEdit || this.isLocked(row)) return;
+    if (!confirmEditOfOtherAuthor(this.auth, row as unknown as Record<string, unknown>)) return;
     this.formMode = 'edit';
     this.editingId = row.id ?? null;
     this.editingRow = row;

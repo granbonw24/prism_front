@@ -1,0 +1,19 @@
+{
+  "name": "SIM-AENF — MENA Côte d'Ivoire",
+  "short_name": "SIM-AENF",
+  "description": "Système d'information de l'alphabétisation et de l'éducation non formelle (PRISM).",
+  "lang": "fr",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#d66f1e",
+  "background_color": "#fffdfb",
+  "categories": ["education", "productivity"],
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

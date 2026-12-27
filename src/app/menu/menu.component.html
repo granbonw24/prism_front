@@ -91,6 +91,13 @@
               routerLinkActive="active"
               [routerLinkActiveOptions]="{ exact: true }"
               >SIE</a>
+            <a
+              *ngIf="canViewCentre('CENTRES_CP_PROMUS')"
+              class="collapse-item"
+              routerLink="/centres/cp-promus"
+              routerLinkActive="active"
+              [routerLinkActiveOptions]="{ exact: true }"
+              >Centres promus (CP)</a>
 
           </div>
         </div>
@@ -169,13 +176,6 @@
               routerLinkActive="active"
               [routerLinkActiveOptions]="{ exact: true }"
               >Effectif handicap</a>
-            <a
-              *ngIf="canViewApprenantItem('APPRENANT_CENTRES_PROMUS')"
-              class="collapse-item"
-              routerLink="/apprenant/centres-promus"
-              routerLinkActive="active"
-              [routerLinkActiveOptions]="{ exact: true }"
-              >Les centres promus (CP)</a>
             <a
               *ngIf="canViewApprenantItem('APPRENANT_REVERSE_FORMEL_SIE')"
               class="collapse-item"
@@ -361,7 +361,15 @@
               [routerLinkActiveOptions]="{ exact: true }"
               >Utilisateurs</a>
 
-            <div class="dropdown-divider" *ngIf="canViewAdminUtilisateurs() && canViewAdminSecurite()"></div>
+            <a
+              *ngIf="canViewAdminPortefeuilles()"
+              class="collapse-item"
+              routerLink="/administration/portefeuilles"
+              routerLinkActive="active"
+              [routerLinkActiveOptions]="{ exact: true }"
+              >Portefeuilles conseillers</a>
+
+            <div class="dropdown-divider" *ngIf="(canViewAdminUtilisateurs() || canViewAdminPortefeuilles()) && canViewAdminSecurite()"></div>
 
             <a
               *ngIf="canViewAdminSecurite()"

@@ -35,5 +35,16 @@
 }
 
 .mena-topbar-alerts-menu .mena-alert-icon--return {
-  background-color: #f0ad4e;
+  background-color: #c9302c;
+}
+
+/* Fiche renvoyée au conseiller : simple information (hors badge). */
+.mena-topbar-alerts-menu .mena-alert-icon--info {
+  background-color: #6c757d;
+}
+
+/* Alerte non lue à l'ouverture : liseré + fond léger. */
+.mena-topbar-alerts-menu .mena-alert-item--new {
+  background-color: rgba(var(--mena-orange-rgb, 230, 120, 20), 0.08);
+  border-left: 3px solid var(--mena-orange-700);
 }

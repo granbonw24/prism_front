@@ -6,11 +6,22 @@ import {
   HostListener,
   Input,
   OnChanges,
+  OnDestroy,
   OnInit,
   SimpleChanges,
 } from '@angular/core';
 import { ControlValueAccessor, FormsModule, NG_VALUE_ACCESSOR } from '@angular/forms';
+import { Observable, of, Subject, Subscription } from 'rxjs';
+import { catchError, debounceTime, switchMap } from 'rxjs/operators';
 import { MenaSelectOption } from './mena-select-options.util';
+
+/** Nombre maximal d'options affichées dans la liste (les autres sont accessibles en précisant la recherche). */
+export const MENA_SELECT_MAX_RENDERED = 100;
+
+/** Minuscule sans accents, pour une recherche tolérante (« angre » trouve « Angré »). */
+export function menaSearchKey(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
 
 @Component({
   selector: 'app-mena-searchable-select',
@@ -26,7 +37,7 @@ import { MenaSelectOption } from './mena-select-options.util';
     },
   ],
 })
-export class MenaSearchableSelectComponent implements ControlValueAccessor, OnInit, OnChanges {
+export class MenaSearchableSelectComponent implements ControlValueAccessor, OnInit, OnChanges, OnDestroy {
   @Input() options: MenaSelectOption[] = [];
   @Input() searchable = true;
   @Input() allowNull = true;
@@ -35,11 +46,28 @@ export class MenaSearchableSelectComponent implements ControlValueAccessor, OnIn
   @Input() disabled = false;
   @Input() loading = false;
   @Input() inputClass = 'form-control';
+  /** Plafond d'options rendues (performance sur les grands référentiels). */
+  @Input() maxRendered = MENA_SELECT_MAX_RENDERED;
+  /**
+   * Recherche côté serveur : appelée (avec délai) à l'ouverture et à chaque frappe ; remplace le filtrage local de
+   * {@link options} pour les listes volumineuses (centres, promoteurs…).
+   */
+  @Input() remoteSearch?: (query: string) => Observable<MenaSelectOption[]>;
+  /** Libellé de la valeur courante quand elle n'est pas dans les options chargées (mode serveur). */
+  @Input() selectedLabel?: string | null;
 
   value: number | string | boolean | null = null;
   query = '';
   open = false;
   filteredOptions: MenaSelectOption[] = [];
+  /** Nombre d'options correspondantes non affichées (au-delà de {@link maxRendered}). */
+  hiddenCount = 0;
+  remoteLoading = false;
+
+  private remoteOptions: MenaSelectOption[] = [];
+  private readonly knownLabels = new Map<string, string>();
+  private readonly remoteQuery$ = new Subject<string>();
+  private remoteSub?: Subscription;
 
   private onChange: (value: number | string | boolean | null) => void = () => {};
   private onTouched: () => void = () => {};
@@ -47,8 +75,31 @@ export class MenaSearchableSelectComponent implements ControlValueAccessor, OnIn
   constructor(private readonly host: ElementRef<HTMLElement>) {}
 
   ngOnInit(): void {
+    if (this.remoteSearch) {
+      this.remoteSub = this.remoteQuery$
+        .pipe(
+          // Pas de distinctUntilChanged : la réouverture doit relancer la recherche (le périmètre a pu changer).
+          debounceTime(300),
+          switchMap((q) => (this.remoteSearch ? this.remoteSearch(q) : of([])).pipe(catchError(() => of([])))),
+        )
+        .subscribe((opts) => {
+          this.remoteOptions = opts ?? [];
+          for (const o of this.remoteOptions) this.knownLabels.set(String(o.value), o.label);
+          this.remoteLoading = false;
+          this.refreshFilteredOptions();
+        });
+    }
     this.refreshFilteredOptions();
     this.syncQueryFromValue();
+  }
+
+  ngOnDestroy(): void {
+    this.remoteSub?.unsubscribe();
+  }
+
+  /** Chargement en cours (référentiel local ou recherche serveur). */
+  get busy(): boolean {
+    return this.loading || this.remoteLoading;
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -57,6 +108,9 @@ export class MenaSearchableSelectComponent implements ControlValueAccessor, OnIn
       if (!this.isActiveSearch()) {
         this.syncQueryFromValue();
       }
+    }
+    if (changes['selectedLabel'] && !this.isActiveSearch()) {
+      this.syncQueryFromValue();
     }
     if (changes['loading'] && !changes['loading'].firstChange) {
       this.refreshFilteredOptions();
@@ -106,6 +160,7 @@ export class MenaSearchableSelectComponent implements ControlValueAccessor, OnIn
       this.query = '';
       this.refreshFilteredOptions();
     }
+    this.requestRemote();
   }
 
   onInputInput(raw: string): void {
@@ -115,6 +170,7 @@ export class MenaSearchableSelectComponent implements ControlValueAccessor, OnIn
     this.query = raw;
     this.open = true;
     this.refreshFilteredOptions();
+    this.requestRemote();
   }
 
   onInputBlur(): void {
@@ -157,6 +213,7 @@ export class MenaSearchableSelectComponent implements ControlValueAccessor, OnIn
     this.open = !this.open;
     if (this.open) {
       this.refreshFilteredOptions();
+      this.requestRemote();
     }
   }
 
@@ -177,6 +234,14 @@ export class MenaSearchableSelectComponent implements ControlValueAccessor, OnIn
     return this.valuesEqual(option.value, this.value);
   }
 
+  private requestRemote(): void {
+    if (this.remoteSearch) {
+      // « Chargement… » dès la frappe, pas seulement après le délai : pas de liste vide trompeuse.
+      this.remoteLoading = true;
+      this.remoteQuery$.next(this.query.trim());
+    }
+  }
+
   private applyValue(next: number | string | boolean | null): void {
     this.value = next;
     this.onChange(next);
@@ -191,22 +256,26 @@ export class MenaSearchableSelectComponent implements ControlValueAccessor, OnIn
       this.query = '';
       return;
     }
-    const found = this.options.find((o) => this.valuesEqual(o.value, this.value));
-    this.query = found?.label ?? String(this.value);
+    const found = this.allOptions().find((o) => this.valuesEqual(o.value, this.value));
+    this.query = found?.label ?? this.knownLabels.get(String(this.value)) ?? this.selectedLabel ?? String(this.value);
   }
 
   private isActiveSearch(): boolean {
     return this.searchable && this.open && this.query.trim() !== '';
   }
 
+  private allOptions(): MenaSelectOption[] {
+    return this.remoteSearch ? [...this.remoteOptions, ...(this.options ?? [])] : (this.options ?? []);
+  }
+
   private refreshFilteredOptions(): void {
-    const q = this.query.trim().toLowerCase();
-    const base = this.options ?? [];
-    if (!this.searchable || !q) {
-      this.filteredOptions = base;
-      return;
-    }
-    this.filteredOptions = base.filter((o) => o.label.toLowerCase().includes(q));
+    const q = menaSearchKey(this.query.trim());
+    // En mode serveur, le filtrage est fait par l'API.
+    const base = this.remoteSearch ? this.remoteOptions : (this.options ?? []);
+    const matching = !this.searchable || !q || this.remoteSearch ? base : base.filter((o) => menaSearchKey(o.label).includes(q));
+    const max = Math.max(1, this.maxRendered);
+    this.hiddenCount = Math.max(0, matching.length - max);
+    this.filteredOptions = matching.length > max ? matching.slice(0, max) : matching;
   }
 
   private valuesEqual(a: unknown, b: unknown): boolean {

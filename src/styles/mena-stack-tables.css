@@ -1,0 +1,173 @@
+/*
+ * PRISM — listes sans défilement horizontal.
+ *
+ * Le service ResponsiveTablesService pose `data-label` sur chaque cellule et la classe
+ * `mena-stack` sur tout tableau qui ne tient pas dans la largeur disponible.
+ * Chaque ligne devient alors une fiche : libellé au-dessus de la valeur, boutons d'action
+ * libellés en toutes lettres et regroupés en bas de la fiche.
+ */
+
+/* En mode tableau : intitulés de colonnes sur plusieurs lignes plutôt qu'en une ligne très large. */
+.mena-table thead th {
+  white-space: normal;
+  vertical-align: bottom;
+  line-height: 1.25;
+}
+
+table.mena-stack,
+table.mena-stack > tbody,
+table.mena-stack > tbody > tr,
+table.mena-stack > tbody > tr > td {
+  display: block;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+}
+
+table.mena-stack {
+  border: 0 !important;
+  background: transparent !important;
+  margin-bottom: 0.5rem;
+}
+
+/* En-têtes masqués visuellement mais conservés pour les lecteurs d'écran. */
+table.mena-stack > thead {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+table.mena-stack > tbody > tr {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+  gap: 0.35rem 1.5rem;
+  margin-bottom: 0.85rem;
+  padding: 0.9rem 1.1rem 0.75rem;
+  background: var(--mena-white, #fff) !important;
+  border: 1px solid var(--mena-card-border, rgba(214, 111, 30, 0.14));
+  border-left: 4px solid var(--mena-orange-400, #f0a862);
+  border-radius: 12px;
+  box-shadow: 0 2px 10px rgba(107, 52, 16, 0.05);
+}
+
+table.mena-stack > tbody > tr:hover {
+  box-shadow: 0 4px 16px rgba(107, 52, 16, 0.1);
+}
+
+table.mena-stack > tbody > tr > td {
+  border: 0 !important;
+  padding: 0.15rem 0 !important;
+  background: transparent !important;
+  text-align: left !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  position: static !important;
+  box-shadow: none !important;
+  font-size: 0.95rem;
+  color: var(--mena-ink, #2a2520);
+}
+
+table.mena-stack > tbody > tr > td[data-label]:not([data-label=''])::before {
+  content: attr(data-label);
+  display: block;
+  margin-bottom: 0.05rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--mena-muted, #6b6560);
+}
+
+/* Cellules tronquées en mode tableau : texte complet dans la fiche. */
+table.mena-stack .mena-table-cell,
+table.mena-stack .text-truncate {
+  max-width: none !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  white-space: normal !important;
+}
+
+/* Ligne « aucune donnée » (cellule fusionnée) : simple message centré. */
+table.mena-stack > tbody > tr:has(> td:only-child) {
+  display: block;
+  border-left-width: 1px;
+  text-align: center;
+}
+
+table.mena-stack > tbody > tr > td:only-child {
+  text-align: center !important;
+  color: var(--mena-muted, #6b6560);
+}
+
+/* Cellule d'actions : barre pleine largeur en bas de la fiche. */
+table.mena-stack > tbody > tr > td.mena-col-actions,
+table.mena-stack > tbody > tr > td:last-child:has(.btn, button, app-mena-row-action) {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+  padding-top: 0.65rem !important;
+  border-top: 1px solid var(--mena-card-border, rgba(214, 111, 30, 0.14)) !important;
+}
+
+table.mena-stack > tbody > tr > td.mena-col-actions::before,
+table.mena-stack > tbody > tr > td:last-child:has(.btn, button, app-mena-row-action)::before {
+  display: none !important;
+}
+
+table.mena-stack > tbody > tr > td.mena-col-actions > div,
+table.mena-stack > tbody > tr > td.mena-col-actions > span,
+table.mena-stack .mena-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 0.5rem;
+}
+
+table.mena-stack .mena-btn-action,
+table.mena-stack td.mena-col-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.88rem;
+  border-radius: 8px;
+  margin: 0 !important;
+}
+
+table.mena-stack .mena-btn-action__label {
+  display: inline !important;
+}
+
+/* Téléphone : deux colonnes compactes pour raccourcir les fiches ; actions pleine largeur au doigt. */
+@media (max-width: 575.98px) {
+  table.mena-stack > tbody > tr {
+    grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+    gap: 0.35rem 0.85rem;
+    padding: 0.75rem 0.8rem 0.65rem;
+  }
+
+  table.mena-stack .mena-btn-action,
+  table.mena-stack td.mena-col-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 2.5rem;
+  }
+
+  table.mena-stack > tbody > tr > td.mena-col-actions > div,
+  table.mena-stack > tbody > tr > td.mena-col-actions > span,
+  table.mena-stack .mena-row-actions,
+  table.mena-stack app-mena-row-action {
+    flex: 1 1 auto;
+  }
+}
+
+/* Sur fond de fiche, le conteneur n'a plus besoin de barre de défilement. */
+.table-responsive:has(> table.mena-stack) {
+  overflow-x: visible;
+}

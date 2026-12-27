@@ -67,7 +67,10 @@
                 (click)="toggleAlertsMenu($event)"
               >
                 <i class="fas fa-bell fa-fw" aria-hidden="true"></i>
-                <span class="badge badge-danger badge-counter">{{ badgeLabel(workflowNotifications.total) }}</span>
+                <!-- Nombre de fiches encore à traiter : ne baisse qu'au traitement, 0 quand tout est fait. -->
+                <span class="badge badge-danger badge-counter" *ngIf="workflowNotifications.total > 0">{{
+                  badgeLabel(workflowNotifications.total)
+                }}</span>
               </a>
               <div
                 class="dropdown-list dropdown-menu dropdown-menu-right shadow animated--grow-in mena-topbar-alerts-menu"
@@ -88,8 +91,16 @@
                 >
                   {{ workflowNotifications.returns.total }} saisie(s) à corriger
                 </p>
+                <p
+                  class="small text-muted px-3 py-2 mb-0 border-bottom"
+                  *ngIf="workflowNotifications.returns.informatifs"
+                  title="Fiches renvoyées au conseiller : lui seul peut les corriger. Elles ne comptent pas dans le chiffre de la cloche."
+                >
+                  {{ workflowNotifications.returns.informatifs }} renvoyée(s) au conseiller (pour information)
+                </p>
                 <a
                   class="dropdown-item d-flex align-items-start py-2"
+                  [class.mena-alert-item--new]="isNewAlert(entry.notifKey)"
                   *ngFor="let entry of workflowNotifications.entries"
                   [routerLink]="entry.listPath"
                   [queryParams]="entry.queryParams"
@@ -100,12 +111,14 @@
                       class="icon-circle"
                       [class.mena-alert-icon--return]="entry.kind === 'return'"
                       [class.mena-alert-icon--pending]="entry.kind === 'pending'"
+                      [class.mena-alert-icon--info]="entry.kind === 'info'"
                     >
                       <i
                         class="text-white"
                         [class.fas]="true"
                         [class.fa-exclamation-triangle]="entry.kind === 'return'"
                         [class.fa-clipboard-check]="entry.kind === 'pending'"
+                        [class.fa-share]="entry.kind === 'info'"
                         aria-hidden="true"
                       ></i>
                     </div>

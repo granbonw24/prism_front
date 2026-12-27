@@ -16,6 +16,13 @@ export interface ReferentielFormField {
   /** Clés utilisées pour construire le libellé affiché. */
   optionLabelKeys?: string[];
   /**
+   * Précision ajoutée au libellé de l'option, lue dans une relation de la ligne (chemin pointé, ex. `departement.libelle`).
+   * Sert à distinguer des homonymes (ex. sous-préfecture + son département).
+   */
+  optionDetailPath?: string;
+  /** Préfixe de la précision (ex. « dépt »). */
+  optionDetailLabel?: string;
+  /**
    * Pour un champ `select`, envoie `{ id: value }` au lieu de `value` brut.
    * Utile quand l'API attend une relation JPA (ManyToOne) directement.
    */

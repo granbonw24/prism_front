@@ -38,6 +38,8 @@
             [(ngModel)]="centreId"
             (ngModelChange)="onCentreChange()"
             [options]="menaCentreOptions()"
+            [remoteSearch]="centreLookup.search"
+            placeholder="Rechercher un centre (nom ou code)…"
             nullLabel="-- Sélectionner un centre --"
             [disabled]="loading || saving || centresLoading"
             [loading]="refsLoading || centresLoading"
@@ -57,7 +59,7 @@
   <div class="card border-0 shadow-sm" *ngIf="centreId != null">
     <div class="card-header py-3 bg-white border-bottom-0 d-flex flex-wrap justify-content-between align-items-center gap-2">
       <h6 class="m-0 font-weight-bold text-primary">Liste du personnel</h6>
-      <app-mena-toolbar-btn variant="add" label="Ajouter un personnel" [disabled]="centreId == null || saving" (clicked)="goToCreate()" />
+      <app-mena-toolbar-btn *ngIf="canCreatePersonnel" variant="add" label="Ajouter un personnel" [disabled]="centreId == null || saving" (clicked)="goToCreate()" />
     </div>
     <div class="card-body border-bottom bg-light py-3">
       <div class="small font-weight-bold text-muted mb-2">Filtres de recherche</div>
@@ -178,8 +180,8 @@
               <td class="text-center">
                 <div class="mena-row-actions justify-content-center">
                   <app-mena-row-action variant="detail" title="Détails" ariaLabel="Détails" [disabled]="saving" (clicked)="openDetails(r)" />
-                  <app-mena-row-action variant="edit" title="Modifier" ariaLabel="Modifier" [disabled]="saving" (clicked)="goToEdit(r)" />
-                  <app-mena-row-action variant="delete" title="Supprimer" ariaLabel="Supprimer" [disabled]="saving" (clicked)="deleteRow(r)" />
+                  <app-mena-row-action *ngIf="canModifyPersonnel" variant="edit" title="Modifier" ariaLabel="Modifier" [disabled]="saving" (clicked)="goToEdit(r)" />
+                  <app-mena-row-action *ngIf="canModifyPersonnel" variant="delete" title="Supprimer" ariaLabel="Supprimer" [disabled]="saving" (clicked)="deleteRow(r)" />
                 </div>
               </td>
             </tr>

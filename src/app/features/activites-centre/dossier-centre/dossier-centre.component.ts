@@ -1,7 +1,14 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, Inject, OnInit } from '@angular/core';
+import { Component, DestroyRef, Inject, OnInit, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
+import {
+  WORKFLOW_DEEP_LINK_RESOURCE_PARAM,
+  clearWorkflowDeepLinkQueryParams,
+  readWorkflowDeepLinkRecordId,
+} from '@core/workflow/workflow-deep-link.util';
 import { unwrapListBody } from '@core/http/unwrap-spring-page';
 import { API_BASE_URL } from '@core/tokens/api-base-url.token';
 import { AuthService } from '@services/auth.service';
@@ -15,11 +22,15 @@ import {
 } from './dossier-centre-liaison.config';
 import type { DossierCentreLiaisonConfig } from './dossier-centre-liaison.config';
 import {
+  MenaSelectOption,
   sortByLabel,
   toMenaSelectOptions,
   toMenaSelectOptionsFromPairs,
 } from '@shared/mena-searchable-select/mena-select-options.util';
-import { forkJoin } from 'rxjs';
+import { catchError, forkJoin, map, Observable, of } from 'rxjs';
+import { confirmEditOfOtherAuthor } from '@core/workflow/other-author-edit-confirm.util';
+
+const DOCUMENT_RESOURCE = '/api/documents';
 
 type CentreType = 'alpha' | 'cec' | 'cp' | 'sie';
 type WorkflowStatus =
@@ -71,6 +82,13 @@ type DocumentRow = {
   workflowMotifRejet?: string | null;
   workflowCommentaireRetour?: string | null;
 };
+
+type DocumentDraftKey = 'existe' | 'ajour' | 'bientenu' | 'bienrensigne';
+
+/** Saisie en ligne d'un type de document encore absent pour le centre. */
+type DocumentDraft = { idNatureDocument: number | null } & Record<DocumentDraftKey, string>;
+
+type DocumentGridLine = { typeId: number; label: string; docs: DocumentRow[] };
 
 type AppuiForm = {
   idPartenaire: number | null;
@@ -147,6 +165,8 @@ type DossierSection = 'appuis' | 'documents' | string;
                 [(ngModel)]="selectedCentreId"
                 (ngModelChange)="onCentreChange($event)"
                 [options]="menaCentreOptions()"
+                [remoteSearch]="searchCentres"
+                placeholder="Rechercher un centre (nom ou code)…"
                 nullLabel="Sélectionner un centre"
                 [disabled]="!selectedCentreType || centresLoading"
                 [loading]="centresLoading"
@@ -213,8 +233,12 @@ type DossierSection = 'appuis' | 'documents' | string;
               <h6 class="m-0 font-weight-bold text-primary">Appuis et partenariats</h6>
             </div>
             <div class="card-body">
-              <div class="border rounded bg-light p-3 mb-3">
-                <h6 class="font-weight-bold mb-3">Ajouter un appui</h6>
+              <div
+                id="appui-form"
+                class="border rounded bg-light p-3 mb-3"
+                [class.mena-edit-form-active]="editingAppuiId != null"
+              >
+                <h6 class="font-weight-bold mb-3">{{ editingAppuiId != null ? 'Modifier l’appui' : 'Ajouter un appui' }}</h6>
                 <div class="form-row">
                   <div class="form-group col-md-6">
                     <label>Partenaire</label>
@@ -240,7 +264,16 @@ type DossierSection = 'appuis' | 'documents' | string;
                   <input class="form-control" [(ngModel)]="appuiForm.libelleAppuiPartenaire" maxlength="150" />
                 </div>
                 <button class="btn btn-sm btn-primary" type="button" (click)="saveAppui()" [disabled]="saving">
-                  Ajouter l'appui
+                  {{ editingAppuiId != null ? 'Mettre à jour l’appui' : 'Ajouter l’appui' }}
+                </button>
+                <button
+                  *ngIf="editingAppuiId != null"
+                  class="btn btn-sm btn-outline-secondary ml-2"
+                  type="button"
+                  (click)="cancelAppuiEdit()"
+                  [disabled]="saving"
+                >
+                  Annuler
                 </button>
               </div>
 
@@ -257,13 +290,14 @@ type DossierSection = 'appuis' | 'documents' | string;
                     </tr>
                   </thead>
                   <tbody>
-                    <tr *ngFor="let row of filteredAppuis">
+                    <tr *ngFor="let row of filteredAppuis" [class.mena-row-highlight]="row.id != null && row.id === editingAppuiId">
                       <td>{{ refLabel(row.partenaire) }}</td>
                       <td>{{ refLabel(row.categorieAppui) }}</td>
                       <td>
                         <div>{{ row.libelleAppuiPartenaire || '-' }}</div>
                       </td>
-                      <td class="text-center">
+                      <td class="text-center text-nowrap">
+                        <button class="btn btn-sm btn-outline-primary mr-1" type="button" (click)="editAppui(row)" [disabled]="saving">Modifier</button>
                         <button class="btn btn-sm btn-outline-danger" type="button" (click)="deleteAppui(row)" [disabled]="saving">Supprimer</button>
                       </td>
                     </tr>
@@ -283,8 +317,12 @@ type DossierSection = 'appuis' | 'documents' | string;
               </span>
             </div>
             <div class="card-body">
-              <div class="border rounded bg-light p-3 mb-3">
-                <h6 class="font-weight-bold mb-3">{{ editingDocumentId == null ? 'Ajouter un document' : 'Modifier le document' }}</h6>
+              <div
+                *ngIf="editingDocumentId != null"
+                id="document-form"
+                class="border rounded p-3 mb-3 mena-edit-form-active"
+              >
+                <h6 class="font-weight-bold mb-3">Modifier le document — {{ editingDocumentLabel }}</h6>
                 <div class="form-row">
                   <div class="form-group col-md-6">
                     <label>Nature</label>
@@ -337,57 +375,117 @@ type DossierSection = 'appuis' | 'documents' | string;
                     </select>
                   </div>
                 </div>
-                <div class="form-group">
-                  <label>Responsable méthode</label>
-                  <select class="form-control" [(ngModel)]="documentForm.respmethode">
-                    <option value="">Non renseigné</option>
-                    <option *ngFor="let option of yesNoOptions" [value]="option">{{ option }}</option>
-                  </select>
-                </div>
                 <div class="d-flex flex-wrap gap-1">
-                  <button class="btn btn-sm btn-primary mr-1" type="button" (click)="saveDocument()" [disabled]="saving">
-                    {{ editingDocumentId == null ? 'Ajouter le document' : 'Mettre à jour le document' }}
+                  <button
+                    *ngIf="canSubmitEditingDocument"
+                    class="btn btn-sm btn-primary mr-1"
+                    type="button"
+                    (click)="saveDocument(true)"
+                    [disabled]="saving"
+                  >
+                    Mettre à jour et soumettre
                   </button>
-                  <button *ngIf="editingDocumentId != null" class="btn btn-sm btn-light" type="button" (click)="cancelDocumentEdit()" [disabled]="saving">
+                  <button
+                    class="btn btn-sm mr-1"
+                    [class.btn-primary]="!canSubmitEditingDocument"
+                    [class.btn-outline-primary]="canSubmitEditingDocument"
+                    type="button"
+                    (click)="saveDocument()"
+                    [disabled]="saving"
+                  >
+                    {{ canSubmitEditingDocument ? 'Mettre à jour sans soumettre' : 'Mettre à jour le document' }}
+                  </button>
+                  <button class="btn btn-sm btn-light" type="button" (click)="cancelDocumentEdit()" [disabled]="saving">
                     Annuler
                   </button>
                 </div>
               </div>
 
-              <h6 class="font-weight-bold text-muted">Documents enregistrés</h6>
-              <div *ngIf="filteredDocuments.length === 0" class="small text-muted">Aucun document enregistré pour ce centre.</div>
-              <div class="table-responsive" *ngIf="filteredDocuments.length > 0">
-                <table class="table table-sm table-bordered">
+              <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+                <div class="small text-muted">
+                  Tous les documents prévus sont listés. Renseignez les lignes « Non saisi » puis enregistrez ; le circuit de
+                  validation reste le même.
+                </div>
+                <button
+                  *ngIf="filledDraftCount > 0"
+                  class="btn btn-sm btn-primary mt-1"
+                  type="button"
+                  (click)="saveAllDocumentDrafts()"
+                  [disabled]="saving"
+                >
+                  Enregistrer les {{ filledDraftCount }} document(s) renseigné(s)
+                </button>
+              </div>
+              <div *ngIf="typesDocument.length === 0" class="small text-muted">Aucun type de document n’est paramétré.</div>
+              <div class="table-responsive" *ngIf="documentGrid.length > 0">
+                <table class="table table-sm table-bordered mena-document-grid">
                   <thead class="thead-light">
                     <tr>
                       <th>Document</th>
+                      <th>Nature</th>
                       <th>Existe</th>
                       <th>À jour</th>
-                      <th>Qualité</th>
+                      <th>Bien tenu</th>
+                      <th>Bien renseigné</th>
                       <th>Validation</th>
                       <th class="text-center">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr *ngFor="let row of filteredDocuments">
-                      <td>
-                        <div>{{ refLabel(row.typeDocument) }}</div>
-                        <div class="small text-muted">{{ refLabel(row.natureDocument) }}</div>
+                    <ng-container *ngFor="let line of documentGrid; trackBy: trackGridLine">
+                    <tr *ngIf="!line.docs.length" class="mena-document-todo" [attr.id]="'document-type-' + line.typeId">
+                      <td class="font-weight-bold">{{ line.label }}</td>
+                      <td style="min-width: 150px">
+                        <select class="form-control form-control-sm" [(ngModel)]="documentDraft(line.typeId).idNatureDocument" [attr.aria-label]="'Nature — ' + line.label">
+                          <option [ngValue]="null">Choisir…</option>
+                          <option *ngFor="let n of naturesDocument" [ngValue]="n.id">{{ refLabel(n) }}</option>
+                        </select>
                       </td>
+                      <td *ngFor="let key of documentDraftKeys" style="min-width: 90px">
+                        <select class="form-control form-control-sm" [(ngModel)]="documentDraft(line.typeId)[key]" [attr.aria-label]="key + ' — ' + line.label">
+                          <option value="">—</option>
+                          <option *ngFor="let option of yesNoOptions" [value]="option">{{ option }}</option>
+                        </select>
+                      </td>
+                      <td><span class="badge badge-light">Non saisi</span></td>
+                      <td class="text-center text-nowrap">
+                        <button
+                          class="btn btn-sm btn-outline-primary"
+                          type="button"
+                          (click)="saveDocumentDraft(line.typeId)"
+                          [disabled]="saving || !draftFilled(line.typeId)"
+                          [title]="draftFilled(line.typeId) ? 'Enregistrer ce document' : 'Choisissez la nature et indiquez au moins « Existe »'"
+                        >
+                          Enregistrer
+                        </button>
+                      </td>
+                    </tr>
+                    <tr
+                      *ngFor="let row of line.docs; trackBy: trackDocument"
+                      [class.mena-row-highlight]="row.id != null && row.id === highlightedDocumentId"
+                      [attr.id]="row.id != null ? 'document-row-' + row.id : null"
+                    >
+                      <td class="font-weight-bold">{{ refLabel(row.typeDocument) }}</td>
+                      <td>{{ refLabel(row.natureDocument) }}</td>
                       <td>{{ row.existe || '-' }}</td>
                       <td>{{ row.ajour || '-' }}</td>
-                      <td>
-                        <div>Bien tenu : {{ row.bientenu || '-' }}</div>
-                        <div>Resp. méthode : {{ row.respmethode || '-' }}</div>
-                        <div>Bien renseigné : {{ row.bienrensigne || '-' }}</div>
-                      </td>
+                      <td>{{ row.bientenu || '-' }}</td>
+                      <td>{{ row.bienrensigne || '-' }}</td>
                       <td>
                         <span class="badge" [ngClass]="documentWorkflowBadge(row)" [title]="documentWorkflowTooltip(row)">
                           {{ documentWorkflowLabel(row) }}
                         </span>
                       </td>
                       <td class="text-center text-nowrap">
-                        <button class="btn btn-sm btn-outline-primary mr-1" type="button" (click)="editDocument(row)" [disabled]="saving || !documentEditable(row)">Modifier</button>
+                        <button
+                          class="btn btn-sm btn-outline-primary mr-1"
+                          type="button"
+                          (click)="editDocument(row)"
+                          [disabled]="saving || !documentEditable(row)"
+                          [title]="documentLockReason(row) || 'Modifier le document'"
+                        >
+                          Modifier
+                        </button>
                         <button class="btn btn-sm btn-outline-warning mr-1" type="button" (click)="submitDocument(row)" *ngIf="canSubmitDocument(row)" [disabled]="saving">Soumettre</button>
                         <button class="btn btn-sm btn-outline-success mr-1" type="button" (click)="validateDocument(row)" *ngIf="canDecideDocument(row)" [disabled]="saving">Valider</button>
                         <button class="btn btn-sm btn-outline-danger mr-1" type="button" (click)="rejectDocument(row)" *ngIf="canDecideDocument(row)" [disabled]="saving">Rejeter</button>
@@ -395,6 +493,7 @@ type DossierSection = 'appuis' | 'documents' | string;
                         <button class="btn btn-sm btn-outline-danger" type="button" (click)="deleteDocument(row)" [disabled]="saving || !documentEditable(row)">Supprimer</button>
                       </td>
                     </tr>
+                    </ng-container>
                   </tbody>
                 </table>
               </div>
@@ -437,6 +536,14 @@ export class DossierCentreComponent implements OnInit {
   errorMessage: string | null = null;
   successMessage: string | null = null;
   editingDocumentId: number | null = null;
+  /** Document ciblé par un lien d'alerte (cloche, tableau de bord). */
+  highlightedDocumentId: number | null = null;
+  private pendingDocumentDeepLinkId: number | null = null;
+  private documentStatusesReady = false;
+
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
 
   appuiForm: AppuiForm = this.emptyAppuiForm();
   documentForm: DocumentForm = this.emptyDocumentForm();
@@ -449,6 +556,16 @@ export class DossierCentreComponent implements OnInit {
 
   ngOnInit(): void {
     this.reload();
+    // Écoute aussi les liens reçus alors que la page est déjà ouverte (clic dans la cloche).
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      const recordId = readWorkflowDeepLinkRecordId(this.route);
+      const resource = this.route.snapshot.queryParamMap.get(WORKFLOW_DEEP_LINK_RESOURCE_PARAM)?.trim();
+      if (recordId == null || (resource && resource !== DOCUMENT_RESOURCE)) {
+        return;
+      }
+      this.pendingDocumentDeepLinkId = recordId;
+      this.tryOpenDocumentDeepLink();
+    });
   }
 
   get filteredAppuis(): AppuiRow[] {
@@ -459,6 +576,113 @@ export class DossierCentreComponent implements OnInit {
   get filteredDocuments(): DocumentRow[] {
     if (this.selectedCentreId == null) return [];
     return this.documents.filter((row) => row.centre?.id === this.selectedCentreId);
+  }
+
+  readonly documentDraftKeys: readonly DocumentDraftKey[] = ['existe', 'ajour', 'bientenu', 'bienrensigne'];
+  private documentDrafts: Record<number, DocumentDraft> = {};
+
+  /**
+   * Grille « tous les documents prévus » : une ligne par type de document paramétré (type_document),
+   * avec les documents déjà saisis pour ce type, ou une ligne à renseigner s'il n'y en a pas.
+   */
+  get documentGrid(): DocumentGridLine[] {
+    if (this.selectedCentreId == null) return [];
+    const docs = this.filteredDocuments;
+    const lines: DocumentGridLine[] = this.typesDocument
+      .filter((t) => t.id != null)
+      .map((t) => ({
+        typeId: t.id as number,
+        label: this.refLabel(t),
+        docs: docs.filter((d) => d.typeDocument?.id === t.id),
+      }));
+    const known = new Set(lines.map((l) => l.typeId));
+    const orphans = docs.filter((d) => d.typeDocument?.id == null || !known.has(d.typeDocument.id));
+    if (orphans.length) {
+      lines.push({ typeId: -1, label: 'Autres documents', docs: orphans });
+    }
+    return lines;
+  }
+
+  trackGridLine = (_: number, line: DocumentGridLine) => line.typeId;
+  trackDocument = (_: number, row: DocumentRow) => row.id;
+
+  documentDraft(typeId: number): DocumentDraft {
+    return (this.documentDrafts[typeId] ??= {
+      idNatureDocument: this.naturesDocument.length === 1 ? (this.naturesDocument[0].id ?? null) : null,
+      existe: '',
+      ajour: '',
+      bientenu: '',
+      bienrensigne: '',
+    });
+  }
+
+  draftFilled(typeId: number): boolean {
+    const d = this.documentDrafts[typeId];
+    return !!d && d.idNatureDocument != null && !!d.existe;
+  }
+
+  get filledDraftCount(): number {
+    return this.documentGrid.filter((l) => !l.docs.length && this.draftFilled(l.typeId)).length;
+  }
+
+  private draftPayload(typeId: number) {
+    const d = this.documentDrafts[typeId];
+    return {
+      idCentre: this.selectedCentreId,
+      idNatureDocument: d.idNatureDocument,
+      idTypeDocument: typeId,
+      codeDocument: null,
+      existe: this.clean(d.existe),
+      ajour: this.clean(d.ajour),
+      bientenu: this.clean(d.bientenu),
+      respmethode: null,
+      bienrensigne: this.clean(d.bienrensigne),
+    };
+  }
+
+  saveDocumentDraft(typeId: number): void {
+    if (this.selectedCentreId == null || !this.draftFilled(typeId)) {
+      this.errorMessage = 'Choisissez la nature et indiquez au moins « Existe » pour ce document.';
+      return;
+    }
+    this.saving = true;
+    this.errorMessage = null;
+    this.http.post(`${this.apiBaseUrl}/api/documents`, this.draftPayload(typeId)).subscribe({
+      next: () => {
+        this.saving = false;
+        delete this.documentDrafts[typeId];
+        this.successMessage = 'Document enregistré.';
+        this.reload();
+      },
+      error: (err: HttpErrorResponse) => {
+        this.saving = false;
+        this.errorMessage = this.httpError(err);
+      },
+    });
+  }
+
+  saveAllDocumentDrafts(): void {
+    if (this.selectedCentreId == null) return;
+    const typeIds = this.documentGrid.filter((l) => !l.docs.length && this.draftFilled(l.typeId)).map((l) => l.typeId);
+    if (!typeIds.length) return;
+    this.saving = true;
+    this.errorMessage = null;
+    forkJoin(
+      typeIds.map((typeId) =>
+        this.http.post(`${this.apiBaseUrl}/api/documents`, this.draftPayload(typeId)).pipe(
+          map(() => ({ typeId, error: null as string | null })),
+          catchError((err: HttpErrorResponse) => of({ typeId, error: this.httpError(err) })),
+        ),
+      ),
+    ).subscribe((results) => {
+      this.saving = false;
+      const ok = results.filter((r) => r.error == null);
+      for (const r of ok) delete this.documentDrafts[r.typeId];
+      const failed = results.filter((r) => r.error != null);
+      this.successMessage = ok.length ? `${ok.length} document(s) enregistré(s).` : null;
+      this.errorMessage = failed.length ? `${failed.length} document(s) non enregistré(s) : ${failed[0].error}` : null;
+      this.reload();
+    });
   }
 
   get documentsUpToDate(): boolean {
@@ -476,6 +700,7 @@ export class DossierCentreComponent implements OnInit {
 
   reload(): void {
     this.loading = true;
+    this.documentStatusesReady = false;
     this.errorMessage = null;
     forkJoin({
       appuis: this.http.get<unknown>(`${this.apiBaseUrl}/api/appui-partenaire`),
@@ -526,13 +751,42 @@ export class DossierCentreComponent implements OnInit {
     }
   }
 
+  /**
+   * Recherche serveur des centres du type choisi (nom, code) : remplace le téléchargement complet
+   * (jusqu'à 2000 centres, tronqué au-delà). Les centres trouvés restent dans {@link centres}.
+   */
+  readonly searchCentres = (q: string): Observable<MenaSelectOption[]> => {
+    const type = this.selectedCentreType;
+    if (!type) {
+      return of([]);
+    }
+    return this.fetchCentres(type, { page: '0', size: '20', sort: 'id,asc', ...(q ? { q } : {}) }).pipe(
+      map((found) => toMenaSelectOptions(sortByLabel(found, (c) => this.centreLabel(c)), (c) => this.centreId(c), (c) => this.centreLabel(c))),
+    );
+  };
+
+  private fetchCentres(type: CentreType, params: Record<string, string>): Observable<CentreOption[]> {
+    return this.http.get<unknown>(`${this.apiBaseUrl}${this.centreApiByType[type]}`, { params }).pipe(
+      map((body) => unwrapListBody(body) as CentreOption[]),
+      map((found) => {
+        for (const c of found) {
+          if (!this.centres.some((x) => this.centreId(x) === this.centreId(c))) {
+            this.centres = [...this.centres, c];
+          }
+        }
+        return found;
+      }),
+    );
+  }
+
+  /** Centre déjà choisi (lien direct) : chargement ciblé de son libellé, la liste se fait par recherche. */
   private loadCentresForType(type: CentreType): void {
+    if (this.selectedCentreId == null || this.centres.some((c) => this.centreId(c) === this.selectedCentreId)) {
+      return;
+    }
     this.centresLoading = true;
-    this.http.get<unknown>(`${this.apiBaseUrl}${this.centreApiByType[type]}`, {
-      params: { page: '0', size: '2000', sort: 'id,asc' },
-    }).subscribe({
-      next: (body) => {
-        this.centres = sortByLabel(unwrapListBody(body) as CentreOption[], (c) => this.centreLabel(c));
+    this.fetchCentres(type, { page: '0', size: '1', id: String(this.selectedCentreId) }).subscribe({
+      next: () => {
         this.centresLoading = false;
       },
       error: (err: HttpErrorResponse) => {
@@ -547,10 +801,32 @@ export class DossierCentreComponent implements OnInit {
       const n = Number(rawCentreId);
       this.selectedCentreId = Number.isFinite(n) ? Math.trunc(n) : null;
     }
-    this.appuiForm = this.emptyAppuiForm();
+    this.cancelAppuiEdit();
     this.cancelDocumentEdit();
+    this.documentDrafts = {};
     this.successMessage = null;
     this.errorMessage = null;
+  }
+
+  /** Appui en cours de modification (null = formulaire d'ajout). */
+  editingAppuiId: number | null = null;
+
+  editAppui(row: AppuiRow): void {
+    if (row.id == null) return;
+    this.editingAppuiId = row.id;
+    this.appuiForm = {
+      idPartenaire: row.partenaire?.id ?? null,
+      idCategorieAppui: row.categorieAppui?.id ?? null,
+      libelleAppuiPartenaire: row.libelleAppuiPartenaire ?? '',
+    };
+    this.successMessage = null;
+    this.errorMessage = null;
+    setTimeout(() => document.getElementById('appui-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+
+  cancelAppuiEdit(): void {
+    this.editingAppuiId = null;
+    this.appuiForm = this.emptyAppuiForm();
   }
 
   saveAppui(): void {
@@ -560,16 +836,22 @@ export class DossierCentreComponent implements OnInit {
     }
     this.saving = true;
     this.errorMessage = null;
-    this.http.post(`${this.apiBaseUrl}/api/appui-partenaire`, {
+    const body = {
       idCentre: this.selectedCentreId,
       idPartenaire: this.appuiForm.idPartenaire,
       idCategorieAppui: this.appuiForm.idCategorieAppui,
       libelleAppuiPartenaire: this.appuiForm.libelleAppuiPartenaire.trim(),
-    }).subscribe({
+    };
+    const editing = this.editingAppuiId;
+    const request$ =
+      editing != null
+        ? this.http.put(`${this.apiBaseUrl}/api/appui-partenaire/${editing}`, body)
+        : this.http.post(`${this.apiBaseUrl}/api/appui-partenaire`, body);
+    request$.subscribe({
       next: () => {
         this.saving = false;
-        this.successMessage = 'Appui enregistré.';
-        this.appuiForm = this.emptyAppuiForm();
+        this.successMessage = editing != null ? 'Appui mis à jour.' : 'Appui enregistré.';
+        this.cancelAppuiEdit();
         this.reload();
       },
       error: (err: HttpErrorResponse) => {
@@ -595,7 +877,18 @@ export class DossierCentreComponent implements OnInit {
     });
   }
 
-  saveDocument(): void {
+  /** Document en cours de modification qui peut être soumis par l'utilisateur (brouillon ou retourné). */
+  get canSubmitEditingDocument(): boolean {
+    if (this.editingDocumentId == null) return false;
+    const row = this.documents.find((d) => d.id === this.editingDocumentId);
+    return row != null && this.canSubmitDocument(row);
+  }
+
+  /**
+   * @param submitAfter vrai : la mise à jour est suivie de la soumission (le document repart en validation).
+   * Sinon le statut ne change pas : un document retourné reste « Retourné » jusqu'à sa soumission.
+   */
+  saveDocument(submitAfter = false): void {
     if (this.selectedCentreId == null || this.documentForm.idNatureDocument == null || this.documentForm.idTypeDocument == null) {
       this.errorMessage = 'Centre, nature et type de document sont obligatoires.';
       return;
@@ -617,11 +910,19 @@ export class DossierCentreComponent implements OnInit {
       this.editingDocumentId == null
         ? this.http.post(`${this.apiBaseUrl}/api/documents`, payload)
         : this.http.put(`${this.apiBaseUrl}/api/documents/${this.editingDocumentId}`, payload);
+    const editedId = this.editingDocumentId;
+    const editedRow = editedId == null ? undefined : this.documents.find((d) => d.id === editedId);
     request.subscribe({
       next: () => {
         this.saving = false;
-        this.successMessage = this.editingDocumentId == null ? 'Document enregistré.' : 'Document mis à jour.';
         this.cancelDocumentEdit();
+        if (submitAfter && editedId != null) {
+          this.highlightedDocumentId = editedId;
+          this.runDocumentWorkflow('soumettre', editedId, {}, 'Document mis à jour et soumis pour validation.');
+          return;
+        }
+        this.successMessage = editedId == null ? 'Document enregistré.' : this.updatedDocumentMessage(editedRow);
+        if (editedId != null) this.highlightedDocumentId = editedId;
         this.reload();
       },
       error: (err: HttpErrorResponse) => {
@@ -631,9 +932,23 @@ export class DossierCentreComponent implements OnInit {
     });
   }
 
+  get editingDocumentLabel(): string {
+    const row = this.documents.find((d) => d.id === this.editingDocumentId);
+    return row ? this.refLabel(row.typeDocument) : '';
+  }
+
   editDocument(row: DocumentRow): void {
     if (!this.documentEditable(row)) return;
+    if (!confirmEditOfOtherAuthor(this.auth, row as unknown as Record<string, unknown>)) return;
     this.editingDocumentId = row.id ?? null;
+    this.highlightedDocumentId = row.id ?? null;
+    this.successMessage = null;
+    // Le formulaire est en haut de la carte : on l'amène à l'écran pour que le clic ait un effet visible.
+    setTimeout(() => {
+      const form = document.getElementById('document-form');
+      form?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      form?.querySelector<HTMLElement>('select, input')?.focus({ preventScroll: true });
+    });
     this.documentForm = {
       idNatureDocument: row.natureDocument?.id ?? null,
       idTypeDocument: row.typeDocument?.id ?? null,
@@ -647,6 +962,9 @@ export class DossierCentreComponent implements OnInit {
   }
 
   cancelDocumentEdit(): void {
+    if (this.editingDocumentId != null && this.highlightedDocumentId === this.editingDocumentId) {
+      this.highlightedDocumentId = null;
+    }
     this.editingDocumentId = null;
     this.documentForm = this.emptyDocumentForm();
   }
@@ -692,8 +1010,12 @@ export class DossierCentreComponent implements OnInit {
     return toMenaSelectOptions(this.typesDocument, (t) => t.id ?? null, (t) => this.refLabel(t));
   }
 
+  /** « CODE · Nom » : le code permet de distinguer des centres de même nom (retour de tests). */
   centreLabel(centre: CentreOption): string {
-    return centre.libelle?.trim() || centre.localisationCentre?.trim() || 'Sans libellé';
+    const code = centre.codeCentre?.trim() ?? '';
+    const name = centre.libelle?.trim() || centre.localisationCentre?.trim() || '';
+    if (code && name && !name.includes(code)) return `${code} · ${name}`;
+    return name || code || 'Sans libellé';
   }
 
   centreId(centre: CentreOption): number | null {
@@ -711,6 +1033,14 @@ export class DossierCentreComponent implements OnInit {
     }
     const status = row.workflowStatut ?? 'BROUILLON';
     return status === 'BROUILLON' || status === 'RETOURNE';
+  }
+
+  /** Pourquoi « Modifier » est grisé (info-bulle), vide si le document est modifiable. */
+  documentLockReason(row: DocumentRow): string {
+    if (this.documentEditable(row)) return '';
+    return row.workflowStatut === 'RETOURNE'
+      ? 'Document renvoyé pour correction : seul le conseiller qui l’a saisi peut le modifier.'
+      : 'Document soumis ou validé : il n’est plus modifiable.';
   }
 
   documentWorkflowLabel(row: DocumentRow): string {
@@ -818,11 +1148,78 @@ export class DossierCentreComponent implements OnInit {
     };
   }
 
+  /**
+   * Lien d'alerte vers un document : sélectionne son type de centre et son centre, ouvre l'onglet Documents,
+   * met la ligne en évidence et ouvre le formulaire si le document est modifiable par l'utilisateur.
+   */
+  private tryOpenDocumentDeepLink(): void {
+    const recordId = this.pendingDocumentDeepLinkId;
+    if (recordId == null || this.loading || !this.documentStatusesReady) {
+      return;
+    }
+    this.pendingDocumentDeepLinkId = null;
+    clearWorkflowDeepLinkQueryParams(this.route, this.router);
+    const row = this.documents.find((candidate) => candidate.id === recordId);
+    const centreId = row?.centre?.id ?? null;
+    if (!row || centreId == null) {
+      this.errorMessage = 'Ce document est introuvable ou n’est plus dans votre périmètre.';
+      return;
+    }
+    const focus = () => {
+      this.selectedCentreId = centreId;
+      this.activeSection = 'documents';
+      this.highlightedDocumentId = recordId;
+      this.errorMessage = null;
+      this.successMessage = null;
+      if (this.documentEditable(row)) {
+        this.editDocument(row); // amène le formulaire à l'écran
+        return;
+      }
+      this.cancelDocumentEdit();
+      this.highlightedDocumentId = recordId;
+      setTimeout(() => {
+        document.getElementById(`document-row-${recordId}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
+    };
+    if (this.selectedCentreId === centreId) {
+      focus();
+      return;
+    }
+    // Le document ne porte pas le type de son centre : une requête ciblée (?id=) par type suffit à le retrouver.
+    this.centresLoading = true;
+    const types = Object.keys(this.centreApiByType) as CentreType[];
+    forkJoin(
+      types.map((type) =>
+        this.http
+          .get<unknown>(`${this.apiBaseUrl}${this.centreApiByType[type]}`, {
+            params: { page: '0', size: '1', id: String(centreId) },
+          })
+          .pipe(catchError(() => of(null))),
+      ),
+    ).subscribe((bodies) => {
+      this.centresLoading = false;
+      const index = bodies.findIndex(
+        (body) => body != null && (unwrapListBody(body) as CentreOption[]).some((c) => this.centreId(c) === centreId),
+      );
+      if (index < 0) {
+        this.errorMessage = 'Le centre de ce document est introuvable dans votre périmètre.';
+        return;
+      }
+      this.selectedCentreType = types[index];
+      this.centres = sortByLabel(unwrapListBody(bodies[index]) as CentreOption[], (c) => this.centreLabel(c));
+      focus();
+    });
+  }
+
   private loadDocumentWorkflowStatuses(): void {
     const ids = this.documents
       .map((row) => row.id)
       .filter((id): id is number => id != null);
-    if (!ids.length) return;
+    if (!ids.length) {
+      this.documentStatusesReady = true;
+      this.tryOpenDocumentDeepLink();
+      return;
+    }
     this.http.get<Record<string, Partial<DocumentRow>>>(`${this.apiBaseUrl}/api/saisie-workflows/statuses`, {
       params: {
         resource: '/api/documents',
@@ -834,9 +1231,13 @@ export class DossierCentreComponent implements OnInit {
           const status = row.id == null ? null : statuses[String(row.id)];
           return status ? { ...row, ...status } : row;
         });
+        this.documentStatusesReady = true;
+        this.tryOpenDocumentDeepLink();
       },
       error: () => {
         /* La page reste utilisable sans statuts workflow. */
+        this.documentStatusesReady = true;
+        this.tryOpenDocumentDeepLink();
       },
     });
   }
@@ -865,7 +1266,25 @@ export class DossierCentreComponent implements OnInit {
     }
   }
 
-  private runDocumentWorkflow(action: 'soumettre' | 'valider' | 'rejeter' | 'retourner', recordId: number, payload: Record<string, unknown>): void {
+  /** Message après une mise à jour sans soumission : dit clairement ce qu'il reste à faire. */
+  private updatedDocumentMessage(row: DocumentRow | undefined): string {
+    const status = row?.workflowStatut ?? 'BROUILLON';
+    if (status !== 'RETOURNE' && status !== 'BROUILLON') {
+      return 'Document mis à jour.';
+    }
+    const etat = status === 'RETOURNE' ? 'reste « Retourné »' : 'reste en brouillon';
+    if (row && this.canSubmitDocument(row)) {
+      return `Document mis à jour. Il ${etat} tant qu'il n'est pas soumis : cliquez sur « Soumettre » pour l'envoyer en validation.`;
+    }
+    return `Document mis à jour. Il ${etat} : le conseiller doit maintenant le soumettre pour qu'il reparte en validation.`;
+  }
+
+  private runDocumentWorkflow(
+    action: 'soumettre' | 'valider' | 'rejeter' | 'retourner',
+    recordId: number,
+    payload: Record<string, unknown>,
+    successOverride?: string,
+  ): void {
     this.saving = true;
     this.errorMessage = null;
     this.http.put(`${this.apiBaseUrl}/api/saisie-workflows/${action}`, payload, {
@@ -877,15 +1296,16 @@ export class DossierCentreComponent implements OnInit {
     }).subscribe({
       next: () => {
         this.saving = false;
-        this.successMessage =
+        this.successMessage = successOverride ?? (
           action === 'soumettre'
             ? 'Document soumis pour validation.'
             : action === 'valider'
               ? 'Document validé.'
               : action === 'rejeter'
                 ? 'Document rejeté.'
-                : 'Document retourné pour correction.';
-        this.loadDocumentWorkflowStatuses();
+                : 'Document retourné pour correction.');
+        // Recharge aussi les valeurs saisies (ex. après « Mettre à jour et soumettre »).
+        this.reload();
       },
       error: (err: HttpErrorResponse) => {
         this.saving = false;

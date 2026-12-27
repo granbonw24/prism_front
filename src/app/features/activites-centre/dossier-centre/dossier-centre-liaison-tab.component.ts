@@ -37,6 +37,20 @@ type AffectionLine = {
   selector: 'app-dossier-centre-liaison-tab',
   standalone: true,
   imports: [CommonModule, FormsModule, MenaLoadingComponent],
+  styles: [
+    `
+      /* Case dans une cellule de tableau : pas de position absolue Bootstrap (.form-check-input). */
+      .mena-liaison-check {
+        position: static;
+        margin: 0;
+        width: 1rem;
+        height: 1rem;
+        vertical-align: middle;
+        cursor: pointer;
+        accent-color: var(--mena-orange-700, #d35400);
+      }
+    `,
+  ],
   template: `
     <div class="card border-0 shadow-sm h-100">
       <div class="card-header bg-white">
@@ -86,7 +100,7 @@ type AffectionLine = {
                   <td class="text-center align-middle">
                     <input
                       type="checkbox"
-                      class="form-check-input m-0"
+                      class="mena-liaison-check"
                       [(ngModel)]="line.checked"
                       (ngModelChange)="onLineToggled(line)"
                       [attr.aria-label]="'Affecter ' + line.label"

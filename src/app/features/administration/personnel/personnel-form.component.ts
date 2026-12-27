@@ -6,9 +6,10 @@ import { unwrapListBody } from '@core/http/unwrap-spring-page';
 import { forkJoin } from 'rxjs';
 import { PersonnelAdmin } from '@models/administration';
 import { AdministrationService } from '@services/administration.service';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { Inject } from '@angular/core';
 import { API_BASE_URL } from '@core/tokens/api-base-url.token';
+import { PersonnelCentreLookup, PersonnelCentreOption, personnelCentreLabel } from './personnel-centre-lookup';
 import { MenaSearchableSelectComponent } from '@shared/mena-searchable-select/mena-searchable-select.component';
 import {
   refEntityLabelForSelect,
@@ -21,13 +22,6 @@ import { MenaLoadingComponent } from '@shared/mena-loading/mena-loading.componen
 
 type CentreTypeFilter = '' | 'ALPHA' | 'CEC' | 'CP' | 'SIE';
 
-type PersonnelCentreOption = {
-  id?: number;
-  codeCentre?: string | null;
-  libelle?: string | null;
-  localisationCentre?: string | null;
-  centreType?: 'ALPHA' | 'CEC' | 'CP' | 'SIE';
-};
 
 @Component({
   selector: 'app-personnel-form',
@@ -56,19 +50,12 @@ export class PersonnelFormComponent implements OnInit {
   statuts: any[] = [];
   diplomes: any[] = [];
   structuresFormation: any[] = [];
-  centres: PersonnelCentreOption[] = [];
 
   refsLoading = false;
   centresLoading = false;
   saving = false;
   errorMessage: string | null = null;
 
-  private readonly centreApiByType: Record<'ALPHA' | 'CEC' | 'CP' | 'SIE', string> = {
-    ALPHA: '/api/alpha',
-    CEC: '/api/cec',
-    CP: '/api/cp',
-    SIE: '/api/sie',
-  };
 
   constructor(
     private readonly route: ActivatedRoute,
@@ -76,7 +63,16 @@ export class PersonnelFormComponent implements OnInit {
     private readonly admin: AdministrationService,
     private readonly http: HttpClient,
     @Inject(API_BASE_URL) private readonly apiBaseUrl: string,
-  ) {}
+  ) {
+    this.centreLookup = new PersonnelCentreLookup(http, apiBaseUrl, () => this.centreTypeFilter);
+  }
+
+  /** Centres par recherche serveur (plus de téléchargement complet). */
+  readonly centreLookup: PersonnelCentreLookup;
+
+  get centres(): PersonnelCentreOption[] {
+    return this.centreLookup.centres;
+  }
 
   ngOnInit(): void {
     this.mode = this.route.snapshot.data['mode'] === 'edit' ? 'edit' : 'create';
@@ -175,48 +171,20 @@ export class PersonnelFormComponent implements OnInit {
     });
   }
 
+  /** Charge seulement le centre présélectionné (lien direct ou modification) pour afficher son libellé. */
   loadCentresForType(after?: () => void): void {
-    const types: Array<'ALPHA' | 'CEC' | 'CP' | 'SIE'> = this.centreTypeFilter
-      ? [this.centreTypeFilter]
-      : ['ALPHA', 'CEC', 'CP', 'SIE'];
+    const preselected = this.mode === 'edit' ? ((history.state?.['row'] ?? null) as PersonnelAdmin | null)?.centreId : this.centreId;
     this.centresLoading = true;
-    const params = new HttpParams({ fromObject: { page: '0', size: '2000', sort: 'id,asc' } });
-    forkJoin(
-      types.map((type) =>
-        this.http.get<unknown>(`${this.apiBaseUrl}${this.centreApiByType[type]}`, { params }),
-      ),
-    ).subscribe({
-      next: (bodies) => {
-        const merged: PersonnelCentreOption[] = [];
-        types.forEach((type, index) => {
-          const rows = unwrapListBody(bodies[index]) as Record<string, unknown>[];
-          for (const row of rows) merged.push(this.mapTypedCentreRow(row, type));
-        });
-        this.centres = sortByLabel(merged, (c) => this.centreLabel(c));
+    this.centreLookup.ensureLoaded(preselected).subscribe({
+      next: () => {
         this.centresLoading = false;
         after?.();
       },
       error: (e) => {
-        this.centres = [];
         this.centresLoading = false;
         this.errorMessage = this.formatError(e);
       },
     });
-  }
-
-  private mapTypedCentreRow(
-    row: Record<string, unknown>,
-    type: 'ALPHA' | 'CEC' | 'CP' | 'SIE',
-  ): PersonnelCentreOption {
-    const idRaw = row['idCentre'] ?? row['id'];
-    const id = typeof idRaw === 'number' ? idRaw : idRaw != null ? Number(idRaw) : undefined;
-    return {
-      id: Number.isFinite(id) ? id : undefined,
-      codeCentre: (row['codeCentre'] ?? row['codeType'] ?? null) as string | null,
-      libelle: (row['libelle'] ?? null) as string | null,
-      localisationCentre: (row['localisationCentre'] ?? null) as string | null,
-      centreType: type,
-    };
   }
 
   canSave(): boolean {
@@ -278,7 +246,7 @@ export class PersonnelFormComponent implements OnInit {
   }
 
   menaCentreOptions() {
-    return toMenaSelectOptions(this.centres, (c) => c.id ?? null, (c) => this.centreLabel(c));
+    return this.centreLookup.options();
   }
 
   menaFonctionOptions() {
@@ -316,8 +284,7 @@ export class PersonnelFormComponent implements OnInit {
   }
 
   centreLabel(c: PersonnelCentreOption): string {
-    const libelle = c.libelle?.trim() || c.localisationCentre?.trim();
-    return libelle || `Centre #${c.id ?? '?'}`;
+    return personnelCentreLabel(c);
   }
 
   fonctionLabel(f: Record<string, unknown>): string {
@@ -363,7 +330,11 @@ export class PersonnelFormComponent implements OnInit {
   }
 
   onCentreTypeChange(): void {
-    this.loadCentresForType();
+    // Le centre choisi doit appartenir au type sélectionné ; la liste est recherchée à l'ouverture du sélecteur.
+    const selected = this.centreLookup.find(this.form.idCentreId);
+    if (this.centreTypeFilter && selected && selected.centreType !== this.centreTypeFilter) {
+      this.form.idCentreId = null;
+    }
   }
 
   centreKindFromCode(code: string | null | undefined): 'ALPHA' | 'CEC' | 'CP' | 'SIE' | 'AUTRE' {

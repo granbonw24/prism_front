@@ -9,10 +9,22 @@ export type WorkflowReturnAlertItem = {
   dateSoumission?: string | null;
   soumisPar?: string | null;
   proprietaire?: string | null;
+  /** Clé d'alerte pour le suivi « lu » (fournie par le backend). */
+  notifKey?: string | null;
+  lu?: boolean | null;
+  /**
+   * Retour pour information seulement (ex. coordonnateur : fiche renvoyée au conseiller par le superviseur,
+   * que seul le conseiller peut corriger). Ne compte pas dans le badge de la cloche.
+   */
+  informatif?: boolean | null;
 };
 
 export type WorkflowReturnAlert = {
   total: number;
+  /** Alertes pas encore consultées par l'utilisateur (absent = toutes). */
+  nonLus?: number;
+  /** Retours informatifs listés mais exclus de {@link total}. */
+  informatifs?: number;
   items: WorkflowReturnAlertItem[];
 };
 
@@ -66,7 +78,7 @@ export function listPathForWorkflowReturn(resourcePath: string | null | undefine
       return '/apprenant/passage';
     }
     if (path.includes('promu') && path.includes('cp')) {
-      return '/apprenant/centres-promus';
+      return '/centres/cp-promus';
     }
     if (path.includes('cepe')) {
       return '/apprenant/admis-cepe';
@@ -81,7 +93,7 @@ export function listPathForWorkflowReturn(resourcePath: string | null | undefine
       return '/apprenant/reverse-formel-sie';
     }
     if (path.includes('promu')) {
-      return '/apprenant/centres-promus';
+      return '/centres/cp-promus';
     }
     return '/apprenant/effectif';
   }
@@ -161,6 +173,7 @@ const WORKFLOW_RETURN_RESOURCE_LABELS: Record<string, string> = {
   '/api/evaluation': 'Évaluation périodique',
   '/api/visite': 'Visite conseiller',
   '/api/performance': 'Performance',
+  '/api/documents': 'Document du centre',
 
   '/api/effectif-alpha': 'Effectif scolarisé (Alpha)',
   '/api/effectif-abandon-alpha': 'Effectif abandon (Alpha)',
@@ -193,6 +206,7 @@ const WORKFLOW_RETURN_LIST_PATHS: Record<string, string> = {
   '/api/evaluation': '/activites-centre/evaluation-periodique',
   '/api/visite': '/activites-centre/visite/conseiller',
   '/api/performance': '/activites-centre/performance',
+  '/api/documents': '/activites-centre/dossier-centre',
 
   '/api/effectif-alpha': '/apprenant/effectif',
   '/api/effectif-abandon-alpha': '/apprenant/abandon',
@@ -202,7 +216,7 @@ const WORKFLOW_RETURN_LIST_PATHS: Record<string, string> = {
   '/api/effectif-cp': '/apprenant/effectif',
   '/api/effectif-abandon-cp': '/apprenant/abandon',
   '/api/effectif-cepe-cp': '/apprenant/admis-cepe',
-  '/api/effectif-promu-cp': '/apprenant/centres-promus',
+  '/api/effectif-promu-cp': '/centres/cp-promus',
   '/api/effectif-admis-integration-cp': '/apprenant/admis-test-integration-cp',
   '/api/effectif-integration-formel-cp': '/apprenant/integres-formel-cp',
   '/api/effectif-situation-handicap-cp': '/apprenant/handicap',
@@ -210,12 +224,12 @@ const WORKFLOW_RETURN_LIST_PATHS: Record<string, string> = {
   '/api/effectif-cec': '/apprenant/effectif',
   '/api/effectif-abandon-cec': '/apprenant/abandon',
   '/api/effectif-cepe-cec': '/apprenant/admis-cepe',
-  '/api/effectif-promu-cec': '/apprenant/centres-promus',
+  '/api/effectif-promu-cec': '/centres/cp-promus',
   '/api/effectif-situation-handicap-cec': '/apprenant/handicap',
 
   '/api/effectif-sie': '/apprenant/effectif',
   '/api/effectif-abondan-sie': '/apprenant/abandon',
-  '/api/effectif-promu-sie': '/apprenant/centres-promus',
+  '/api/effectif-promu-sie': '/centres/cp-promus',
   '/api/effectif-reverse-formel-sie': '/apprenant/reverse-formel-sie',
   '/api/effectif-situation-handicap-sie': '/apprenant/handicap',
 };

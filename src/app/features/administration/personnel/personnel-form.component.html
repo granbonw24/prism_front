@@ -30,6 +30,8 @@
             <app-mena-searchable-select
               [(ngModel)]="form.idCentreId"
               [options]="menaCentreOptions()"
+              [remoteSearch]="centreLookup.search"
+              placeholder="Rechercher un centre (nom ou code)…"
               nullLabel="— Sélectionner un centre —"
               [disabled]="saving"
             />

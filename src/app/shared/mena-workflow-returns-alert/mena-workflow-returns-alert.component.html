@@ -3,16 +3,38 @@
     <i class="fas fa-exclamation-triangle mt-1 mr-2" aria-hidden="true"></i>
     <div class="flex-grow-1 min-w-0">
       <div class="d-flex flex-wrap align-items-center">
-        <strong>Saisies renvoyées pour correction</strong>
-        <span class="badge badge-warning ml-2">{{ total }}</span>
+        <strong>{{
+          followUpMode
+            ? 'Fiches que vous avez renvoyées'
+            : infoOnly
+              ? 'Fiches renvoyées au conseiller'
+              : 'Saisies renvoyées pour correction'
+        }}</strong>
+        <span class="badge badge-warning ml-2" *ngIf="!infoOnly">{{ total }}</span>
+        <span
+          class="badge badge-secondary ml-2"
+          *ngIf="infoCount > 0"
+          title="Renvoyées au conseiller : lui seul peut les corriger. Elles ne comptent pas dans la cloche."
+        >{{ infoCount }} renvoyée(s) au conseiller</span>
       </div>
       <p class="small mb-2 mt-1">
-        Corrigez puis resoumettez les fiches concernées. L'alerte disparaît après resoumission.
+        <ng-container *ngIf="followUpMode; else correctionHint">
+          Elles attendent d'être corrigées puis resoumises. L'alerte disparaît dès la resoumission.
+        </ng-container>
+        <ng-template #correctionHint>
+          <ng-container *ngIf="!infoOnly">
+            Corrigez puis resoumettez les fiches concernées. L'alerte disparaît après resoumission.
+          </ng-container>
+          <ng-container *ngIf="infoCount > 0">
+            Pour information : les fiches renvoyées au conseiller ne peuvent être corrigées que par lui ; elles
+            reviendront à valider après sa resoumission.
+          </ng-container>
+        </ng-template>
       </p>
 
       <p class="small mb-2 mena-returns-alert__summary" *ngIf="summaryEntries.length">
-        <strong>{{ total }}</strong>
-        {{ total === 1 ? 'saisie' : 'saisies' }} :
+        <strong>{{ infoOnly ? infoCount : total }}</strong>
+        {{ (infoOnly ? infoCount : total) === 1 ? 'saisie' : 'saisies' }} :
         <ng-container *ngFor="let entry of summaryEntries; let last = last">
           {{ entry.count }} {{ entry.label }}<span *ngIf="!last">, </span>
         </ng-container>
@@ -31,8 +53,15 @@
     <div class="modal-content mena-modal border-0 shadow">
       <div class="modal-header border-0">
         <div>
-          <h5 class="modal-title mb-0">Saisies à corriger</h5>
-          <p class="small text-muted mb-0 mt-1">{{ total }} fiche(s) renvoyée(s) par un validateur</p>
+          <h5 class="modal-title mb-0">{{ followUpMode ? 'Fiches renvoyées en attente de correction' : 'Saisies à corriger' }}</h5>
+          <p class="small text-muted mb-0 mt-1">
+            <ng-container *ngIf="!infoOnly">
+              {{ total }} fiche(s) renvoyée(s){{ followUpMode ? ' par vous' : ' par un validateur' }}
+            </ng-container>
+            <ng-container *ngIf="infoCount > 0">
+              <span *ngIf="!infoOnly"> · </span>{{ infoCount }} renvoyée(s) au conseiller (pour information)
+            </ng-container>
+          </p>
         </div>
         <button type="button" class="close" aria-label="Fermer" (click)="closeModal()">
           <span aria-hidden="true">&times;</span>
@@ -60,14 +89,19 @@
                     {{ formatReturnAlertDate(item.dateDecision) }}
                     <span *ngIf="item.decidePar"> · Retour par {{ item.decidePar }}</span>
                   </span>
+                  <span *ngIf="item.informatif" class="badge badge-secondary mt-1">
+                    Renvoyé au conseiller{{ item.proprietaire ? ' ' + item.proprietaire : '' }}
+                  </span>
                 </div>
                 <a
-                  class="btn btn-sm btn-primary flex-shrink-0"
+                  class="btn btn-sm flex-shrink-0"
+                  [class.btn-primary]="!item.informatif"
+                  [class.btn-outline-secondary]="item.informatif"
                   [routerLink]="group.listPath"
                   [queryParams]="correctQueryParams(item)"
                   (click)="closeModal()"
                 >
-                  Corriger
+                  {{ followUpMode || item.informatif ? 'Ouvrir' : 'Corriger' }}
                 </a>
               </div>
               <p *ngIf="item.commentaire?.trim()" class="small mb-0 mt-2 mena-returns-alert__comment">

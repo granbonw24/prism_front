@@ -11,6 +11,7 @@ export function isCodeListColumn(key: string): boolean {
 
 const HIDDEN_AUTEUR_KEYS = new Set([
   'enregistrePar',
+  'centreEnregistrePar',
   'idIep',
   'workflowValideCoordPar',
   'workflowValideSupPar',

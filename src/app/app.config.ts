@@ -1,6 +1,7 @@
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
-import { ApplicationConfig } from '@angular/core';
+import { ApplicationConfig, isDevMode } from '@angular/core';
 import { provideRouter } from '@angular/router';
+import { provideServiceWorker } from '@angular/service-worker';
 import { environment } from '../environments/environment';
 import { routes } from './app.routes';
 import { apiErrorFeedbackInterceptor } from '@core/interceptors/api-error-feedback.interceptor';
@@ -19,5 +20,10 @@ export const appConfig: ApplicationConfig = {
       ]),
     ),
     { provide: API_BASE_URL, useValue: environment.apiBaseUrl },
+    // PWA : mise en cache de l'application (jamais des données /api) — désactivé en développement.
+    provideServiceWorker('ngsw-worker.js', {
+      enabled: !isDevMode(),
+      registrationStrategy: 'registerWhenStable:30000',
+    }),
   ],
 };

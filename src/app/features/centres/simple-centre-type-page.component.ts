@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Component, Inject, Input, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { forkJoin, map, Observable, of } from 'rxjs';
 import {
   AutoriteOption,
   autoriteOptionLabel,
@@ -43,6 +43,8 @@ import {
 } from '@core/saisie/saisie-auteur-visibility.util';
 import { AuthSession } from '@core/models/auth.models';
 import { AuthService } from '@services/auth.service';
+import type { MenuFeatureCode } from '@core/config/menu-rbac.config';
+import { canViewMenuFeature } from '@core/rbac/menu-rbac.util';
 import { MenaRowActionButtonComponent } from '@shared/mena-row-action-button/mena-row-action-button.component';
 import { MenaLoadingComponent } from '@shared/mena-loading/mena-loading.component';
 import { MenaSearchableSelectComponent } from '@shared/mena-searchable-select/mena-searchable-select.component';
@@ -53,6 +55,7 @@ import {
   centrePageModeFromRoute,
   displayOrDash,
   fetchPromoteurOptionDetails,
+  searchPromoteurOptions,
   printCentreIdentificationFiche,
   wizardSavedFicheFromCreateResponse,
   WizardSavedFiche,
@@ -72,6 +75,7 @@ import {
 } from '@features/centres/centre-select-options.util';
 import { sortByLabel } from '@shared/mena-searchable-select/mena-select-options.util';
 import { MenaListSearchDebouncer } from '@shared/mena-list-search-debounce';
+import { confirmEditOfOtherAuthor } from '@core/workflow/other-author-edit-confirm.util';
 
 type DrenaDepartementOption = RefOption & {
   drena?: CentreRefDetails | null;
@@ -316,6 +320,21 @@ export class SimpleCentreTypePageComponent implements OnInit, OnDestroy {
     return this.pageMode === 'list';
   }
 
+  /** Droit CREER sur la fonctionnalité menu de la route (ex. CENTRES_ALPHA). */
+  get canCreateCentre(): boolean {
+    return this.canOnRouteFeature('CREER');
+  }
+
+  /** Droit MODIFIER : modification, activation / désactivation et suppression. */
+  get canModifyCentre(): boolean {
+    return this.canOnRouteFeature('MODIFIER');
+  }
+
+  private canOnRouteFeature(action: string): boolean {
+    const feature = this.route.snapshot.data['menuPermission'] as MenuFeatureCode | undefined;
+    return !feature || canViewMenuFeature(this.auth, feature, action);
+  }
+
   get wizardLockedAfterSave(): boolean {
     return this.wizardSavedSuccess;
   }
@@ -336,14 +355,22 @@ export class SimpleCentreTypePageComponent implements OnInit, OnDestroy {
     }
   }
 
+  /**
+   * Premier appel : référentiels + liste. Ensuite (pagination, filtres, enregistrement) seule la liste est
+   * rechargée — les référentiels ne changent pas pendant la consultation (même logique que l'écran Alpha).
+   */
   loadAll(): void {
+    if (this.refsLoaded) {
+      this.loadRows();
+      return;
+    }
     this.loading = true;
     this.errorMessage = null;
     forkJoin({
       rows: this.http.get<SpringPage<Record<string, unknown>>>(`${this.apiBaseUrl}${this.apiPath}`, {
         params: this.buildSimpleListParams(),
       }),
-      ...this.wizardRefRequests(),
+      ...this.wizardRefRequests(this.isListPage ? 'list' : 'all'),
     }).subscribe({
       next: (res) => this.applyWizardRefsAndRows(res),
       error: (e) => {
@@ -351,6 +378,34 @@ export class SimpleCentreTypePageComponent implements OnInit, OnDestroy {
         this.loading = false;
       },
     });
+  }
+
+  private refsLoaded = false;
+
+  private loadRows(): void {
+    this.loading = true;
+    this.errorMessage = null;
+    this.http
+      .get<SpringPage<Record<string, unknown>>>(`${this.apiBaseUrl}${this.apiPath}`, {
+        params: this.buildSimpleListParams(),
+      })
+      .subscribe({
+        next: (page) => {
+          this.applyRowsPage(page);
+          this.loading = false;
+        },
+        error: (e) => {
+          this.errorMessage = this.formatError(e);
+          this.loading = false;
+        },
+      });
+  }
+
+  private applyRowsPage(page: SpringPage<Record<string, unknown>> | null | undefined): void {
+    const list = page?.content ?? [];
+    this.totalElements = page?.totalElements ?? 0;
+    this.totalPages = page?.totalPages ?? 0;
+    this.rows = list.map((x) => this.mapRow(x));
   }
 
   loadWizardRefs(): void {
@@ -368,7 +423,34 @@ export class SimpleCentreTypePageComponent implements OnInit, OnDestroy {
     });
   }
 
-  private wizardRefRequests(): Record<string, ReturnType<HttpClient['get']>> {
+  /** Référentiels volumineux : chargés seulement pour l'assistant ou la fenêtre Modifier, pas pour la liste. */
+  private static readonly HEAVY_REF_KEYS = ['localites', 'sousPrefectures', 'communes', 'departements', 'drenaDepartements'];
+  private heavyRefsLoaded = false;
+  /** Dernières réponses de référentiels (fusionnées : un chargement partiel ne vide pas les autres listes). */
+  private refsRaw: Record<string, unknown> = {};
+
+  private wizardRefRequests(scope: 'all' | 'list' | 'heavy' = 'all'): Record<string, ReturnType<HttpClient['get']>> {
+    const all = this.allRefRequests();
+    const heavy = SimpleCentreTypePageComponent.HEAVY_REF_KEYS;
+    return Object.fromEntries(
+      Object.entries(all).filter(([k]) => (scope === 'all' ? true : scope === 'heavy' ? heavy.includes(k) : !heavy.includes(k))),
+    );
+  }
+
+  /** Charge une fois les référentiels volumineux (fenêtre Modifier). */
+  private ensureHeavyRefs(): Observable<void> {
+    if (this.heavyRefsLoaded) {
+      return of(undefined);
+    }
+    return forkJoin(this.wizardRefRequests('heavy')).pipe(
+      map((res) => {
+        this.applyWizardRefs(res);
+        this.heavyRefsLoaded = true;
+      }),
+    );
+  }
+
+  private allRefRequests(): Record<string, ReturnType<HttpClient['get']>> {
     return {
       localites: this.http.get<LocaliteOption[]>(`${this.apiBaseUrl}/api/localite-d-implantation`),
       ieps: this.http.get<IepOption[]>(`${this.apiBaseUrl}/api/iep`),
@@ -383,7 +465,6 @@ export class SimpleCentreTypePageComponent implements OnInit, OnDestroy {
       autorites: this.http.get<AutoriteOption[]>(`${this.apiBaseUrl}/api/autoriteautorisation`),
       milieuxImplantation: this.http.get<any[]>(`${this.apiBaseUrl}/api/milieu-implantation`),
       partenaires: this.http.get<any[]>(`${this.apiBaseUrl}/api/Partenaires`),
-      promoteurs: this.http.get<any[]>(`${this.apiBaseUrl}/api/promoteur`),
       typePersonneMorales: this.http.get<any[]>(`${this.apiBaseUrl}/api/type-personne-morale`),
       organisationsFaitieres: this.http.get<any[]>(`${this.apiBaseUrl}/api/organisation-faitiere`),
       civilites: this.http.get<any[]>(`${this.apiBaseUrl}/api/civilite`),
@@ -396,7 +477,12 @@ export class SimpleCentreTypePageComponent implements OnInit, OnDestroy {
     };
   }
 
-  private applyWizardRefs(res: Record<string, unknown>): void {
+  private applyWizardRefs(partial: Record<string, unknown>): void {
+    this.refsRaw = { ...this.refsRaw, ...partial };
+    const res = this.refsRaw;
+    if (SimpleCentreTypePageComponent.HEAVY_REF_KEYS.every((k) => k in res)) {
+      this.heavyRefsLoaded = true;
+    }
     this.localites = (res['localites'] as LocaliteOption[]) ?? [];
     this.ieps = (res['ieps'] as IepOption[]) ?? [];
     this.regions = ((res['regions'] as any[]) ?? []).map((x: any) => this.refOptionFromApi(x));
@@ -427,12 +513,6 @@ export class SimpleCentreTypePageComponent implements OnInit, OnDestroy {
       id: Number(x.id ?? 0),
       code: x.codePartenaire ?? x.code ?? undefined,
       libelle: x.libellePartenaire ?? x.libelle ?? undefined,
-    }));
-    this.promoteurs = ((res['promoteurs'] as any[]) ?? []).map((x: any) => ({
-      id: x.id,
-      code: x.codePromoteur ?? undefined,
-      libelle: x.libellePromoteur ?? undefined,
-      details: promoteurDetailsFromApi(x),
     }));
     this.typePersonneMoraleOptions = ((res['typePersonneMorales'] as any[]) ?? []).map((x: any) => ({
       id: x.id,
@@ -509,6 +589,13 @@ export class SimpleCentreTypePageComponent implements OnInit, OnDestroy {
     return menaRefSelectOptions(items);
   }
 
+  /**
+   * Promoteurs par recherche serveur (nom, code) : le référentiel complet (plusieurs milliers de lignes) n'est plus
+   * téléchargé. Les promoteurs rencontrés restent dans {@link promoteurs} (récapitulatif, détails, modification).
+   */
+  readonly searchPromoteurs = (q: string) =>
+    searchPromoteurOptions(this.http, this.apiBaseUrl, this.promoteurs, q).pipe(map((found) => menaPromoteurSelectOptions(found)));
+
   menaPromoteurOptions() {
     return menaPromoteurSelectOptions(this.promoteurs);
   }
@@ -562,18 +649,15 @@ export class SimpleCentreTypePageComponent implements OnInit, OnDestroy {
   }
 
   private applyWizardRefsAndRows(res: Record<string, unknown>): void {
-    const page = res['rows'] as SpringPage<Record<string, unknown>>;
-    const list = page?.content ?? [];
-    this.totalElements = page?.totalElements ?? 0;
-    this.totalPages = page?.totalPages ?? 0;
-    this.rows = list.map((x) => this.mapRow(x));
+    this.applyRowsPage(res['rows'] as SpringPage<Record<string, unknown>>);
     this.applyWizardRefs(res);
+    this.refsLoaded = true;
     this.loading = false;
     if (this.isListPage && !this.listGeoInitialized) {
       this.listGeoInitialized = true;
       if (this.applyListFilterFromSession()) {
         this.pageIndex = 0;
-        this.loadAll();
+        this.loadRows();
       }
     }
   }
@@ -1138,11 +1222,15 @@ export class SimpleCentreTypePageComponent implements OnInit, OnDestroy {
   }
 
   openEdit(row: Row): void {
+    if (!confirmEditOfOtherAuthor(this.auth, row as unknown as Record<string, unknown>)) return;
     this.editRowId = row.idCentre;
     this.editLoading = true;
     this.errorMessage = null;
-    this.http.get<Record<string, unknown>>(`${this.apiBaseUrl}${this.apiPath}/${row.idCentre}`).subscribe({
-      next: (x) => {
+    forkJoin({
+      detail: this.http.get<Record<string, unknown>>(`${this.apiBaseUrl}${this.apiPath}/${row.idCentre}`),
+      refs: this.ensureHeavyRefs(),
+    }).subscribe({
+      next: ({ detail: x }) => {
         const d = this.mapCentreDetailFromApi(x);
         this.editForm = {
           libelle: String(d.libelle ?? ''),
@@ -1176,6 +1264,8 @@ export class SimpleCentreTypePageComponent implements OnInit, OnDestroy {
           typeSieId: d.idTypeSie ?? d.typeSie?.id ?? null,
           actif: d.actif !== false,
         };
+        // Libellé du promoteur actuel (la liste n'est plus téléchargée en entier).
+        fetchPromoteurOptionDetails(this.http, this.apiBaseUrl, this.promoteurs, this.editForm.idPromoteur ?? null).subscribe({ error: () => undefined });
         this.syncEditTotalApprenants();
         this.editRegionId = d.region?.id ?? null;
         this.editDrenaId = d.drena?.id ?? this.ieps.find((iep) => iep.id === d.idIep)?.drena?.id ?? null;
@@ -1558,6 +1648,10 @@ export class SimpleCentreTypePageComponent implements OnInit, OnDestroy {
       actif: this.pickBool(x, 'actif') ?? true,
       enregistrePar: (x['enregistrePar'] as string | undefined) ?? null,
       conseillerNom: (x['conseillerNom'] as string | undefined) ?? null,
+      libelleLocalite: (x['libelleLocalite'] as string | undefined) ?? null,
+      libelleIep: (x['libelleIep'] as string | undefined) ?? null,
+      libelleNature: (x['libelleNature'] as string | undefined) ?? null,
+      libellePromoteur: (x['libellePromoteur'] as string | undefined) ?? null,
       coordonnateurNom: (x['coordonnateurNom'] as string | undefined) ?? null,
     };
   }
@@ -1854,6 +1948,7 @@ export class SimpleCentreTypePageComponent implements OnInit, OnDestroy {
   }
 
   promoteurSummary(row: Row): string {
+    if (row.libellePromoteur?.trim()) return row.libellePromoteur.trim();
     const p = row.promoteur;
     if (p) {
       const code = p.codePromoteur?.trim();

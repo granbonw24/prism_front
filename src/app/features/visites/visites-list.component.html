@@ -230,8 +230,8 @@
 
         <div class="form-row">
           <div class="form-group col-md-4">
-            <label class="small text-muted">Code document (optionnel)</label>
-            <input class="form-control form-control-sm" [(ngModel)]="createForm.codeDocument" placeholder="Ex: VIS-001" />
+            <label class="small text-muted">Code document</label>
+            <input class="form-control form-control-sm" value="Attribué à l'enregistrement" disabled />
           </div>
           <div class="form-group col-md-2">
             <label class="small text-muted">Existe</label>
@@ -335,8 +335,8 @@
 
         <div class="form-row">
           <div class="form-group col-md-4">
-            <label class="small text-muted">Code référence (optionnel)</label>
-            <input class="form-control form-control-sm" [(ngModel)]="editForm.codeDocument" autocomplete="off" />
+            <label class="small text-muted">Code référence</label>
+            <input class="form-control form-control-sm" [value]="editForm.codeDocument || '—'" disabled />
             <span class="small text-muted">Affichage principal : type et nature du document ci‑dessus.</span>
           </div>
           <div class="form-group col-md-2">

@@ -2,7 +2,7 @@
   class="mena-searchable-select"
   [class.mena-searchable-select--open]="open"
   [class.mena-searchable-select--disabled]="isControlDisabled"
-  [class.mena-searchable-select--loading]="loading"
+  [class.mena-searchable-select--loading]="busy"
 >
   <div class="mena-searchable-select__control">
     <input
@@ -18,7 +18,7 @@
       (ngModelChange)="onInputInput($event)"
       (blur)="onInputBlur()"
     />
-    <span *ngIf="loading" class="mena-searchable-select__spinner" aria-hidden="true">
+    <span *ngIf="busy" class="mena-searchable-select__spinner" aria-hidden="true">
       <i class="fas fa-spinner fa-spin"></i>
     </span>
     <button
@@ -43,11 +43,11 @@
     </button>
   </div>
   <ul *ngIf="open && !disabled" class="mena-searchable-select__list" role="listbox">
-    <li *ngIf="loading" class="mena-searchable-select__loading-item" role="option" aria-disabled="true">
+    <li *ngIf="busy" class="mena-searchable-select__loading-item" role="option" aria-disabled="true">
       <i class="fas fa-spinner fa-spin mena-searchable-select__loading-icon" aria-hidden="true"></i>
       <span>Chargement…</span>
     </li>
-    <ng-container *ngIf="!loading">
+    <ng-container *ngIf="!busy">
       <li
         *ngIf="allowNull"
         class="mena-searchable-select__item mena-searchable-select__item--null"
@@ -63,6 +63,9 @@
         (mousedown)="selectOption(option, $event)"
       >
         {{ option.label }}
+      </li>
+      <li *ngIf="hiddenCount > 0" class="mena-searchable-select__more" aria-disabled="true">
+        {{ hiddenCount }} autre(s) résultat(s) : précisez votre recherche.
       </li>
       <li *ngIf="filteredOptions.length === 0 && (!allowNull || query.trim())" class="mena-searchable-select__empty">
         Aucun résultat

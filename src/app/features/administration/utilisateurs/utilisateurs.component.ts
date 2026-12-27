@@ -655,25 +655,44 @@ export class UtilisateursComponent implements OnInit, OnDestroy {
     return ['CONSEILLER', 'COORDONNATEUR', 'SUPERVISEUR', 'IEPP'].includes(this.roleCode(roleId));
   }
 
-  isIeppRole(roleId: number | null): boolean {
-    return this.roleCode(roleId) === 'IEPP';
+  /** Conseiller, coordonnateur, IEPP : rattachés à une IEP (les centres le sont aussi). */
+  isIepRole(roleId: number | null): boolean {
+    return ['CONSEILLER', 'COORDONNATEUR', 'IEPP'].includes(this.roleCode(roleId));
   }
 
+  /**
+   * Zone alignée sur celle des centres : IEP obligatoire pour conseiller / coordonnateur / IEPP (la DRENA en est
+   * déduite), DRENA obligatoire pour le superviseur.
+   */
   scopeIsValid(roleId: number | null, form: AppUserAdminUpsertRequest): boolean {
     if (!this.requiresScope(roleId)) {
       return true;
     }
-    if (this.isIeppRole(roleId)) {
+    if (this.isIepRole(roleId)) {
       return form.idIep != null;
     }
-    return this.scopeConfigs.some((scope) => form[scope.key] != null);
+    return form.idDrena != null || form.idIep != null;
   }
 
   scopeValidationMessage(roleId: number | null): string {
-    if (this.isIeppRole(roleId)) {
-      return 'Le rôle IEPP doit être rattaché à une IEPP.';
+    if (this.isIepRole(roleId)) {
+      return 'L’IEPP est obligatoire pour ce rôle : elle détermine les centres visibles.';
     }
-    return 'Sélectionner au moins une circonscription pour ce rôle.';
+    return 'La DRENAET est obligatoire pour le superviseur : elle détermine les centres visibles.';
+  }
+
+  scopeHint(roleId: number | null): string {
+    if (this.isIepRole(roleId)) {
+      return 'Choisir l’IEPP de l’utilisateur : il verra les centres rattachés à cette IEPP (la DRENAET est déduite automatiquement).';
+    }
+    return 'Choisir la DRENAET du superviseur : il verra les centres de toutes les IEPP de cette DRENAET.';
+  }
+
+  scopeRequired(roleId: number | null, key: ScopeKey): boolean {
+    if (this.isIepRole(roleId)) {
+      return key === 'idIep';
+    }
+    return this.roleCode(roleId) === 'SUPERVISEUR' && key === 'idDrena';
   }
 
   scopeLabel(ref?: AdminReference | null): string {
@@ -733,6 +752,15 @@ export class UtilisateursComponent implements OnInit, OnDestroy {
     value: number | null,
   ): void {
     form[key] = value;
+    // Une IEP appartient à une seule DRENA : la DRENA suit l'IEP (cohérence avec la zone des centres).
+    if (key === 'idIep' && value != null) {
+      const iep = this.ieps.find((option) => option.id === value);
+      const drenaId = iep ? this.refId(iep, 'drena') : null;
+      if (drenaId != null && form.idDrena !== drenaId) {
+        this.onScopeChanged(form, 'idDrena', drenaId);
+        form.idIep = value;
+      }
+    }
     for (const descendantKey of SCOPE_DESCENDANTS[key]) {
       const currentValue = form[descendantKey];
       if (currentValue == null) {

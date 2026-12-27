@@ -1,0 +1,35 @@
+.mena-app-banner {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 3000;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  width: min(40rem, calc(100% - 2rem));
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  color: #fff;
+  font-size: 0.95rem;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.2);
+}
+
+.mena-app-banner--offline {
+  background: #5a4638;
+}
+
+.mena-app-banner--update {
+  background: #b54e10;
+}
+
+.mena-app-banner span {
+  flex: 1 1 14rem;
+}
+
+.mena-app-banner__actions {
+  display: flex;
+  flex: 0 0 auto !important;
+  gap: 0.25rem;
+}

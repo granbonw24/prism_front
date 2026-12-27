@@ -2,3 +2,8 @@
   display: inline-flex;
   vertical-align: middle;
 }
+
+/* Libellé masqué en mode tableau (icône seule + infobulle) ; affiché en mode fiche via styles globaux. */
+.mena-btn-action__label {
+  display: none;
+}

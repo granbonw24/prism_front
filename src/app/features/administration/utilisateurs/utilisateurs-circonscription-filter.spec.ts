@@ -7,6 +7,7 @@ describe('UtilisateursComponent circonscription filtering', () => {
     component = new UtilisateursComponent(
       {} as never,
       { hasPermission: () => true, currentSession: null } as never,
+      {} as never,
     );
     component.drenas = [
       { id: 1, code: 'D1', libelle: 'DRENA 1' },

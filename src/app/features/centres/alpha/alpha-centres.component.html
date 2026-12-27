@@ -5,7 +5,7 @@
       <p *ngIf="pageSubtitle" class="small text-muted mb-0 mt-1">{{ pageSubtitle }}</p>
     </div>
     <div class="d-flex flex-wrap mena-toolbar mt-2 mt-sm-0">
-      <app-mena-toolbar-btn *ngIf="isListPage && createPath" variant="add" label="Ajouter un centre" [routerLink]="createPath" />
+      <app-mena-toolbar-btn *ngIf="isListPage && createPath && canCreateCentre" variant="add" label="Ajouter un centre" [routerLink]="createPath" />
       <app-mena-toolbar-btn
         *ngIf="isCreatePage && listPath"
         variant="cancel"
@@ -77,6 +77,8 @@
               [(ngModel)]="model.promoteur.id"
               (ngModelChange)="onWizardPromoteurIdChange($event)"
               [options]="menaPromoteurOptions()"
+              [remoteSearch]="searchPromoteurs"
+              placeholder="Rechercher un promoteur (nom ou code)…"
               [disabled]="saving || wizardPromoteurLoading"
             />
           </div>
@@ -669,7 +671,7 @@
             (clicked)="submit()"
           />
           <app-mena-toolbar-btn
-            *ngIf="wizardLockedAfterSave"
+            *ngIf="wizardLockedAfterSave && canCreateCentre"
             variant="print"
             label="Imprimer la fiche"
             (clicked)="printWizardFiche()"
@@ -775,7 +777,7 @@
               <th>Nom du centre</th>
               <th *ngIf="showConseillerAuteur">Conseiller</th>
               <th *ngIf="showCoordonnateurAuteur">Coordonnateur IEP</th>
-              <th>Code promoteur</th>
+              <th>Promoteur</th>
               <th>Localité</th>
               <th>IEPP</th>
               <th>Nature</th>
@@ -793,9 +795,9 @@
               <td *ngIf="showConseillerAuteur">{{ conseillerLabel(r) }}</td>
               <td *ngIf="showCoordonnateurAuteur">{{ coordonnateurLabel(r) }}</td>
               <td>{{ promoteurSummary(r) }}</td>
-              <td>{{ localiteLabel(r.idLocalite ?? null) }}</td>
-              <td>{{ iepLabel(r.idIep ?? null) }}</td>
-              <td>{{ natureLabel(r.idNaturecentre ?? null) }}</td>
+              <td>{{ r.libelleLocalite || localiteLabel(r.idLocalite ?? null) }}</td>
+              <td>{{ r.libelleIep || iepLabel(r.idIep ?? null) }}</td>
+              <td>{{ r.libelleNature || natureLabel(r.idNaturecentre ?? null) }}</td>
               <td class="text-center">{{ r.autorisation === true ? 'Oui' : r.autorisation === false ? 'Non' : '—' }}</td>
               <td class="text-center">{{ r.aDeLeau === true ? 'Oui' : r.aDeLeau === false ? 'Non' : '—' }}</td>
               <td class="text-center">{{ r.estElectrifie === true ? 'Oui' : r.estElectrifie === false ? 'Non' : '—' }}</td>
@@ -814,6 +816,7 @@
                     (clicked)="openDetails(r)"
                   />
                   <app-mena-row-action
+                    *ngIf="canModifyCentre"
                     variant="edit"
                     title="Modifier"
                     ariaLabel="Modifier"
@@ -821,7 +824,7 @@
                     (clicked)="openEdit(r)"
                   />
                   <app-mena-row-action
-                    *ngIf="r.actif !== false"
+                    *ngIf="canModifyCentre && r.actif !== false"
                     variant="deactivate"
                     title="Désactiver"
                     ariaLabel="Désactiver"
@@ -829,7 +832,7 @@
                     (clicked)="toggleActif(r)"
                   />
                   <app-mena-row-action
-                    *ngIf="r.actif === false"
+                    *ngIf="canModifyCentre && r.actif === false"
                     variant="activate"
                     title="Activer"
                     ariaLabel="Activer"
@@ -837,6 +840,7 @@
                     (clicked)="toggleActif(r)"
                   />
                   <app-mena-row-action
+                    *ngIf="canModifyCentre"
                     variant="delete"
                     title="Supprimer"
                     ariaLabel="Supprimer"
@@ -1174,6 +1178,8 @@
               <app-mena-searchable-select [loading]="editLoading"
                 [(ngModel)]="editForm.idPromoteur"
                 [options]="menaPromoteurOptions()"
+              [remoteSearch]="searchPromoteurs"
+              placeholder="Rechercher un promoteur (nom ou code)…"
                 [disabled]="saving"
               />
             </div>

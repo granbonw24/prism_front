@@ -136,6 +136,10 @@ export function effectifSubsetCap(
   }
   const keys = allFields.map((f) => f.key ?? '');
   const bracket = stripSubsetToken(key);
+  // CEPE : candidats handicap ≤ candidats du même genre, admis handicap ≤ admis du même genre.
+  if (/Candidat|Admis/i.test(key) && bracket !== key && keys.includes(bracket)) {
+    return numberOrZero(values[bracket]);
+  }
   let age = 0;
   let hasAge = false;
   let nationality = 0;
@@ -161,6 +165,13 @@ export function effectifSubsetCap(
   }
   if (/Handicap/i.test(key) && hasNationality) {
     return nationality;
+  }
+  // Même règle que l'API (EffectifCoherenceRules.capForSubset) : plafond = effectif total du genre saisi.
+  // Avant, on prenait la somme des tranches déjà remplies : « Moins de 6 ans H (1) dépasse le plafond (0) »
+  // tant que les tranches n'étaient pas saisies (retour de tests, Effectif CEC).
+  const totalKeys = keys.filter((k) => isEffectifTotalKey(k) && effectifFieldGender(k) === gender);
+  if (totalKeys.length) {
+    return Math.max(totalKeys.reduce((sum, k) => sum + numberOrZero(values[k]), 0), 0);
   }
   return allFields
     .filter((f) => isEffectifGenderPartitionPart(f, allFields) && effectifFieldGender(f.key) === gender)
@@ -198,7 +209,63 @@ export function effectifCoherenceViolations(
       );
     }
   }
+  messages.push(...cepeCandidatAdmisViolations(values, allFields));
   return messages;
+}
+
+/**
+ * Contrôles CEPE (candidats / admis) :
+ * - chaque rubrique « admis » ≤ la rubrique « candidat » correspondante (F, H, ivoiriens, handicap) ;
+ * - candidats (ou admis) ivoiriens ≤ filles + garçons de la même ligne.
+ */
+export function cepeCandidatAdmisViolations(
+  values: Record<string, unknown>,
+  allFields: Array<Pick<ReferentielFormField, 'key' | 'label'>>,
+): string[] {
+  const keys = allFields.map((f) => f.key ?? '');
+  const label = (k: string) => allFields.find((f) => f.key === k)?.label || k;
+  const messages: string[] = [];
+  for (const key of keys) {
+    if (!/Admis/i.test(key) || /Candidat/i.test(key)) {
+      continue;
+    }
+    const candidatKey = key.replace(/Admis/, 'Candidat');
+    if (candidatKey === key || !keys.includes(candidatKey)) {
+      continue;
+    }
+    const admis = numberOrZero(values[key]);
+    const candidats = numberOrZero(values[candidatKey]);
+    if (admis > candidats) {
+      messages.push(`${label(key)} (${admis}) ne peut pas dépasser ${label(candidatKey)} (${candidats}).`);
+    }
+  }
+  for (const key of keys) {
+    const parts = cepeIvoirienSiblings(key, keys);
+    if (!parts) {
+      continue;
+    }
+    const n = numberOrZero(values[key]);
+    const sum = parts.reduce((s, k) => s + numberOrZero(values[k]), 0);
+    if (n > sum) {
+      messages.push(
+        `${label(key)} (${n}) ne peut pas dépasser ${parts.map(label).join(' + ')} (${sum}).`,
+      );
+    }
+  }
+  return messages;
+}
+
+/** Pour `effectifCepeCandidatIvoirienCec` : [`…CandidatFilleCec`, `…CandidatGarconCec`] (null si non applicable). */
+function cepeIvoirienSiblings(key: string, keys: string[]): string[] | null {
+  const m = /^(.*(?:Candidat|Admis))Ivoirien(.*)$/i.exec(key);
+  if (!m || effectifFieldGender(key) != null) {
+    return null;
+  }
+  const [, prefix, suffix] = m;
+  const siblings = ['Fille', 'Garcon', 'F', 'H']
+    .map((g) => `${prefix}${g}${suffix}`)
+    .filter((k) => keys.includes(k));
+  return siblings.length === 2 ? siblings : null;
 }
 
 function nationalityPairViolations(

@@ -1,3 +1,5 @@
+import { ClientPager } from '@shared/mena-pagination/client-pager';
+import { MenaPaginationComponent } from '@shared/mena-pagination/mena-pagination.component';
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Component, Inject, OnInit } from '@angular/core';
@@ -10,6 +12,7 @@ import {
 } from '@features/activites-centre/activites-centre-select.util';
 import { MenaRowActionButtonComponent } from '@shared/mena-row-action-button/mena-row-action-button.component';
 import { MenaLoadingComponent } from '@shared/mena-loading/mena-loading.component';
+import { AlphaCentreLookup } from '../alpha-centre-lookup';
 import { MenaSearchableSelectComponent } from '@shared/mena-searchable-select/mena-searchable-select.component';
 import { sortByLabel, toMenaSelectOptions } from '@shared/mena-searchable-select/mena-select-options.util';
 import { forkJoin } from 'rxjs';
@@ -58,6 +61,7 @@ import {
   workflowStatusBadgeClass,
   workflowStatusLabel,
 } from '@core/workflow/workflow-status-display.util';
+import { confirmEditOfOtherAuthor } from '@core/workflow/other-author-edit-confirm.util';
 
 type AlphaOption = {
   idCentre?: number | null;
@@ -167,6 +171,8 @@ const API_PATH_BY_MODE: Record<VisiteSuiviMode, string> = {
 const VISITE_WORKFLOW_RESOURCE = '/api/visite';
 const VISITE_WORKFLOW_FEATURE_SUBMIT = 'POINTS_VISITES';
 const VISITE_WORKFLOW_FEATURE_COORD = 'VALIDATION_VISITES_CONSEILLER';
+/** Paliers après le coordonnateur (superviseur puis central) : feature du workflow transversal. */
+const VISITE_WORKFLOW_FEATURE_UPPER = 'SAISIE_DONNEES';
 
 type WorkflowDecisionAction = 'rejeter' | 'retourner';
 
@@ -175,6 +181,7 @@ type WorkflowDecisionAction = 'rejeter' | 'retourner';
   standalone: true,
   imports: [
     MenaLoadingComponent,
+    MenaPaginationComponent,
     CommonModule,
     FormsModule,
     RouterLink,
@@ -194,7 +201,12 @@ export class ActivitesCentreVisiteComponent implements OnInit {
   successMessage: string | null = null;
 
   rows: CentralRow[] = [];
-  alphas: AlphaOption[] = [];
+  /** Centres Alpha connus (fiches chargées, recherches) : plus de téléchargement complet (plafonné à 1000). */
+  readonly alphaLookup: AlphaCentreLookup;
+
+  get alphas(): AlphaOption[] {
+    return this.alphaLookup.known as AlphaOption[];
+  }
   periodes: VisiteRef[] = [];
   niveaux: VisiteRef[] = [];
   searchText = '';
@@ -225,7 +237,9 @@ export class ActivitesCentreVisiteComponent implements OnInit {
     private readonly router: Router,
     @Inject(API_BASE_URL) private readonly apiBaseUrl: string,
     readonly auth: AuthService,
-  ) {}
+  ) {
+    this.alphaLookup = new AlphaCentreLookup(http, apiBaseUrl);
+  }
 
   get showWorkflowQueueTabs(): boolean {
     return this.mode === 'conseiller';
@@ -371,6 +385,9 @@ export class ActivitesCentreVisiteComponent implements OnInit {
     return permission ? this.auth.hasPermission(permission) : false;
   }
 
+  /** Pagination de la liste (côté navigateur, après filtrage). */
+  readonly listPager = new ClientPager(20);
+
   get filteredRows(): CentralRow[] {
     const q = this.searchText.trim().toLowerCase();
     return this.rows.filter((row) => {
@@ -427,15 +444,12 @@ export class ActivitesCentreVisiteComponent implements OnInit {
     this.errorMessage = null;
     forkJoin({
       visites: this.http.get<VisiteRow[]>(`${this.apiBaseUrl}${this.apiPath()}`),
-      alphas: this.http.get<SpringPage<AlphaOption> | AlphaOption[]>(`${this.apiBaseUrl}/api/alpha`, {
-        params: new HttpParams().set('page', '0').set('size', '1000').set('sort', 'id,asc'),
-      }),
       periodes: this.http.get<VisiteRef[]>(`${this.apiBaseUrl}/api/PeriodeActivites`),
       niveaux: this.http.get<unknown>(`${this.apiBaseUrl}/api/niveaualpha`),
     }).subscribe({
-      next: ({ visites, alphas, periodes, niveaux }) => {
+      next: ({ visites, periodes, niveaux }) => {
         this.rows = (unwrapListBody(visites) as VisiteRow[]).sort((a, b) => Number(a.id ?? 0) - Number(b.id ?? 0));
-        this.alphas = sortByLabel(unwrapListBody(alphas) as AlphaOption[], (a) => this.alphaOptionLabel(a));
+        this.alphaLookup.rememberFromRows(this.rows.map((r) => r.alpha));
         this.periodes = sortActivitesRefs(unwrapListBody(periodes) as VisiteRef[]);
         this.niveaux = sortActivitesRefs(unwrapListBody(niveaux) as VisiteRef[]);
         this.loading = false;
@@ -452,13 +466,10 @@ export class ActivitesCentreVisiteComponent implements OnInit {
       visites: this.http.get<VisiteRow[]>(`${this.apiBaseUrl}/api/visite`),
       suivisIepp: this.http.get<VisiteRow[]>(`${this.apiBaseUrl}/api/suivi-iepp`),
       suivisSuperviseur: this.http.get<VisiteRow[]>(`${this.apiBaseUrl}/api/suivi-superviseur`),
-      alphas: this.http.get<SpringPage<AlphaOption> | AlphaOption[]>(`${this.apiBaseUrl}/api/alpha`, {
-        params: new HttpParams().set('page', '0').set('size', '1000').set('sort', 'id,asc'),
-      }),
       periodes: this.http.get<VisiteRef[]>(`${this.apiBaseUrl}/api/PeriodeActivites`),
       niveaux: this.http.get<unknown>(`${this.apiBaseUrl}/api/niveaualpha`),
     }).subscribe({
-      next: ({ visites, suivisIepp, suivisSuperviseur, alphas, periodes, niveaux }) => {
+      next: ({ visites, suivisIepp, suivisSuperviseur, periodes, niveaux }) => {
         const visitesValidees: CentralRow[] = (unwrapListBody(visites) as VisiteRow[])
           .filter((row) => Boolean(row.valideeCoordonnateur))
           .map((row) => ({ ...row, centralSource: 'Coordonnateur' }));
@@ -470,7 +481,7 @@ export class ActivitesCentreVisiteComponent implements OnInit {
           .map((row) => ({ ...row, centralSource: 'Superviseur' }));
         this.rows = [...visitesValidees, ...ieppValidees, ...superviseurValidees]
           .sort((a, b) => this.centralSortKey(a).localeCompare(this.centralSortKey(b)));
-        this.alphas = sortByLabel(unwrapListBody(alphas) as AlphaOption[], (a) => this.alphaOptionLabel(a));
+        this.alphaLookup.rememberFromRows(this.rows.map((r) => r.alpha));
         this.periodes = sortActivitesRefs(unwrapListBody(periodes) as VisiteRef[]);
         this.niveaux = sortActivitesRefs(unwrapListBody(niveaux) as VisiteRef[]);
         this.loading = false;
@@ -554,6 +565,7 @@ export class ActivitesCentreVisiteComponent implements OnInit {
       this.errorMessage = 'Vous n’avez pas la permission de modifier ce suivi.';
       return;
     }
+    if (!confirmEditOfOtherAuthor(this.auth, row as unknown as Record<string, unknown>)) return;
     this.createOpen = false;
     this.editTarget = row;
     this.formMode = mode;
@@ -926,6 +938,18 @@ export class ActivitesCentreVisiteComponent implements OnInit {
       this.errorMessage = this.formatError(err);
     };
 
+    if (this.mode === 'conseiller' && this.canValidateUpperWorkflowLevel(row)) {
+      this.http
+        .put<unknown>(`${this.apiBaseUrl}/api/saisie-workflows/valider`, {}, {
+          params: { resource: VISITE_WORKFLOW_RESOURCE, recordId: String(id), feature: VISITE_WORKFLOW_FEATURE_UPPER },
+        })
+        .subscribe({
+          next: () => finalizeOk(),
+          error: (err) => finalizeErr(err),
+        });
+      return;
+    }
+
     if (this.mode === 'conseiller') {
       const st = this.readWorkflowStatut(row as CentralRow);
       const pathCoord = `${this.apiBaseUrl}${this.apiPath()}/${id}/valider-coordonnateur`;
@@ -960,9 +984,31 @@ export class ActivitesCentreVisiteComponent implements OnInit {
     return canShowWorkflowMutatingActions(row as Record<string, unknown>);
   }
 
+  /**
+   * Validation superviseur / centrale d'une visite déjà validée par le coordonnateur
+   * (statut VALIDEE_COORDONNATEUR ou VALIDEE_SUPERVISEUR), via le workflow transversal.
+   */
+  canValidateUpperWorkflowLevel(row: VisiteRow): boolean {
+    if (this.mode !== 'conseiller' || !this.canMutateVisiteRow(row as CentralRow)) {
+      return false;
+    }
+    const status = this.readWorkflowStatut(row as CentralRow);
+    if (status !== 'VALIDEE_COORDONNATEUR' && status !== 'VALIDEE_SUPERVISEUR') {
+      return false;
+    }
+    return canActAsCurrentWorkflowValidator(
+      status,
+      this.auth.currentSession?.roles,
+      this.auth.hasPermission(`${VISITE_WORKFLOW_FEATURE_UPPER}:VALIDER`),
+    );
+  }
+
   canValidateRow(row: VisiteRow): boolean {
     if (!this.canMutateVisiteRow(row as CentralRow)) {
       return false;
+    }
+    if (this.canValidateUpperWorkflowLevel(row)) {
+      return true;
     }
     if (!(this.canValidateCoordonnateur || this.canValidateSuivi) || this.isRowValidated(row)) {
       return false;
@@ -1170,8 +1216,16 @@ export class ActivitesCentreVisiteComponent implements OnInit {
     this.workflowDeepLinkPending = false;
     this.workflowQueueTab = readWorkflowDeepLinkTab(this.route);
     const row = this.rows.find((candidate) => candidate.id === recordId);
+    // Lien depuis une alerte : n'ouvrir le formulaire que si l'utilisateur peut réellement modifier la fiche.
+    // Un validateur (coordonnateur, superviseur…) arrive simplement sur la liste, dans le bon onglet.
     if (row) {
-      this.openEdit(row, 'suivi');
+      if (this.mode === 'conseiller') {
+        if (this.canEditPoints(row)) {
+          this.openEdit(row, 'points');
+        }
+      } else if (this.canEditSuivi(row)) {
+        this.openEdit(row, 'suivi');
+      }
     }
     clearWorkflowDeepLinkQueryParams(this.route, this.router);
   }

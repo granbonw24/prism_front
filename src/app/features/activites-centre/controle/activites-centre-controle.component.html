@@ -100,7 +100,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let row of filteredRows">
+            <tr *ngFor="let row of listPager.slice(filteredRows)">
               <td class="text-muted">{{ row.id }}</td>
               <td>
                 <span class="badge" [ngClass]="validationClass(row)" [title]="workflowDecisionTooltip(row)">{{ validationLabel(row) }}</span>
@@ -186,6 +186,15 @@
           </tbody>
         </table>
       </div>
+      <app-mena-pagination
+        class="d-block px-2 pb-2"
+        [page]="listPager.effectivePage(filteredRows.length)"
+        [size]="listPager.size"
+        [totalElements]="filteredRows.length"
+        unitLabel="ligne(s)"
+        (pageChange)="listPager.page = $event"
+        (sizeChange)="listPager.setSize($event)"
+      />
     </div>
   </div>
 
@@ -199,16 +208,18 @@
       </div>
       <div class="card-body">
         <div class="form-row">
-          <div class="form-group col-md-4">
+          <div class="form-group col-md-6 col-xl-3">
             <label>Centre Alpha</label>
             <app-mena-searchable-select [loading]="loading"
               [(ngModel)]="form.idAlpha"
               (ngModelChange)="form.idNiveauAlpha = null"
               [options]="menaAlphaFormOptions()"
+              [remoteSearch]="alphaLookup.search"
+              placeholder="Rechercher un centre (nom ou code)…"
               [disabled]="saving"
             />
           </div>
-          <div class="form-group col-md-4">
+          <div class="form-group col-md-6 col-xl-3">
             <label>Période d’activité</label>
             <app-mena-searchable-select [loading]="loading"
               [(ngModel)]="form.idPeriodeActivite"
@@ -216,11 +227,11 @@
               [disabled]="saving"
             />
           </div>
-          <div class="form-group col-md-2">
+          <div class="form-group col-md-6 col-xl-3">
             <label>Date de démarrage</label>
             <input class="form-control" type="date" [(ngModel)]="form.dateDemarrageAppren" />
           </div>
-          <div class="form-group col-md-2">
+          <div class="form-group col-md-6 col-xl-3">
             <label>Niveau</label>
             <app-mena-searchable-select [loading]="loading"
               [(ngModel)]="form.idNiveauAlpha"
@@ -232,18 +243,23 @@
 
         <div class="section-box mb-3">
           <h6>Jour et heures de formation</h6>
+          <div class="row small text-muted font-weight-bold mb-1" aria-hidden="true">
+            <div class="col-4 col-md-3">Jour</div>
+            <div class="col-4 col-md-3">Début</div>
+            <div class="col-4 col-md-3">Fin</div>
+          </div>
           <div class="row" *ngFor="let horaire of form.horairesFormation; trackBy: trackByIndex">
-            <div class="col-md-3 d-flex align-items-center mb-2">
+            <div class="col-4 col-md-3 d-flex align-items-center mb-2">
               <label class="mb-0">
                 <input type="checkbox" [(ngModel)]="horaire.selected" />
                 {{ horaire.label }}
               </label>
             </div>
-            <div class="col-md-3 mb-2">
-              <input class="form-control form-control-sm" type="time" [(ngModel)]="horaire.heureDebut" [disabled]="!horaire.selected" />
+            <div class="col-4 col-md-3 mb-2">
+              <input class="form-control form-control-sm" type="time" [(ngModel)]="horaire.heureDebut" [disabled]="!horaire.selected" [attr.aria-label]="'Heure de début ' + horaire.label" />
             </div>
-            <div class="col-md-3 mb-2">
-              <input class="form-control form-control-sm" type="time" [(ngModel)]="horaire.heureFin" [disabled]="!horaire.selected" />
+            <div class="col-4 col-md-3 mb-2">
+              <input class="form-control form-control-sm" type="time" [(ngModel)]="horaire.heureFin" [disabled]="!horaire.selected" [attr.aria-label]="'Heure de fin ' + horaire.label" />
             </div>
           </div>
         </div>
@@ -257,7 +273,6 @@
             <div class="form-group col-md-5">
               <label>Manuel</label>
               <app-mena-searchable-select [loading]="loading"
-                  class="form-control form-control-sm"
                   [(ngModel)]="kit.idManuel"
                   [options]="menaManuelOptions()"
                   inputClass="form-control form-control-sm"
@@ -273,8 +288,8 @@
               <input class="form-control form-control-sm" type="text" [(ngModel)]="kit.precisionAutre" placeholder="Préciser le manuel" />
             </div>
             <div class="form-group col-md-1">
-              <button type="button" class="btn btn-sm btn-outline-danger" (click)="removeKit(i)" [disabled]="form.kitsManuels.length === 1">
-                X
+              <button type="button" class="btn btn-sm btn-outline-danger" (click)="removeKit(i)" [disabled]="form.kitsManuels.length === 1" title="Retirer ce manuel" aria-label="Retirer ce manuel">
+                <i class="fas fa-trash-alt" aria-hidden="true"></i>
               </button>
             </div>
           </div>

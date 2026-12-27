@@ -10,6 +10,8 @@ type RoutePermissionData = {
   menuPermissions?: Array<MenuFeatureCode | string>;
   /** Défaut : au moins une permission (any). */
   menuPermissionMode?: 'any' | 'all';
+  /** Action exigée sur la fonctionnalité (défaut : LIRE). */
+  menuPermissionAction?: string;
 };
 
 /**
@@ -24,10 +26,11 @@ export const permissionGuard: CanActivateFn = (route) => {
   const explicit = data.menuPermission ?? data.menuPermissions;
   if (explicit != null) {
     const features = data.menuPermissions ?? [data.menuPermission!];
+    const action = data.menuPermissionAction ?? 'LIRE';
     const ok =
       data.menuPermissionMode === 'all'
-        ? features.every((f) => canViewMenuFeature(auth, f as MenuFeatureCode))
-        : canViewAnyMenuFeature(auth, features as MenuFeatureCode[]);
+        ? features.every((f) => canViewMenuFeature(auth, f as MenuFeatureCode, action))
+        : canViewAnyMenuFeature(auth, features as MenuFeatureCode[], action);
     if (!ok) {
       return router.createUrlTree(['/profil'], { queryParams: { accessDenied: '1' } });
     }

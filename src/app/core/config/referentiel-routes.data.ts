@@ -12,7 +12,7 @@ export type ReferentielMenuGroupId =
 /**
  * Correspondance routes Angular ↔ chemins API Spring (`@RequestMapping`).
  * `createFields` : formulaire « Ajouter » (POST JSON). Vide = modal d’information seulement.
- * Les champs **code** métier sont générés côté API (`@AutoCode` + `CodeGeneratorService`) si non envoyés.
+ * Les champs **code** ne sont jamais saisis : ils sont générés côté API (`@AutoCode` + `CodeGeneratorService`) si non envoyés.
  */
 export interface ReferentielRouteData {
   path: string;
@@ -45,6 +45,8 @@ const F = (
     options?: Array<{ value: string | number; label: string }>;
     optionValueKey?: string;
     optionLabelKeys?: string[];
+    optionDetailPath?: string;
+    optionDetailLabel?: string;
     payloadAsObjectId?: boolean;
   },
 ): ReferentielFormField => ({
@@ -57,6 +59,8 @@ const F = (
   options: opts?.options,
   optionValueKey: opts?.optionValueKey,
   optionLabelKeys: opts?.optionLabelKeys,
+  optionDetailPath: opts?.optionDetailPath,
+  optionDetailLabel: opts?.optionDetailLabel,
   payloadAsObjectId: opts?.payloadAsObjectId,
 });
 
@@ -296,7 +300,6 @@ export const REFERENTIEL_ROUTE_DATA: ReferentielRouteData[] = [
     menuGroup: 'geographie',
     apiPath: '/api/region',
     createFields: [
-      F('codeRegion', 'Code région', 'text', { maxLength: 10 }),
       F('libelleRegion', 'Libellé région', 'text', { required: true, maxLength: 100 }),
     ],
   },
@@ -306,7 +309,6 @@ export const REFERENTIEL_ROUTE_DATA: ReferentielRouteData[] = [
     menuGroup: 'geographie',
     apiPath: '/api/drena',
     createFields: [
-      F('codeDrena', 'Code DRENAET', 'text', { maxLength: 10 }),
       F('nomDrena', 'Nom DRENAET', 'text', { required: true, maxLength: 30 }),
       F('mailDrena', 'Mail DRENAET', 'text', { maxLength: 30 }),
       F('telephoneDrena', 'Téléphone DRENAET', 'text', { maxLength: 15 }),
@@ -319,12 +321,12 @@ export const REFERENTIEL_ROUTE_DATA: ReferentielRouteData[] = [
     apiPath: '/api/departement',
     createFields: [
       F('idRegion', 'Région', 'select', {
+        required: true,
         optionsApiPath: '/api/region',
         optionValueKey: 'id',
         optionLabelKeys: ['code', 'libelle', 'codeRegion', 'libelleRegion'],
         payloadAsObjectId: true,
       }),
-      F('codeDepartement', 'Code département', 'text', { maxLength: 10 }),
       F('nomDepartement', 'Nom département', 'text', { required: true, maxLength: 30 }),
     ],
   },
@@ -363,7 +365,6 @@ export const REFERENTIEL_ROUTE_DATA: ReferentielRouteData[] = [
         optionLabelKeys: ['code', 'libelle', 'codeDrena', 'nomDrena'],
         payloadAsObjectId: true,
       }),
-      F('codeIep', 'Code IEPP', 'text', { maxLength: 10 }),
       F('nomIep', 'Nom IEPP', 'text', { required: true, maxLength: 30 }),
       F('mailIep', 'Mail IEPP', 'text', { maxLength: 30 }),
       F('telephoneIep', 'Téléphone IEPP', 'text', { maxLength: 10 }),
@@ -382,7 +383,6 @@ export const REFERENTIEL_ROUTE_DATA: ReferentielRouteData[] = [
         optionLabelKeys: ['code', 'libelle', 'codeDepartement', 'nomDepartement'],
         payloadAsObjectId: true,
       }),
-      F('codeSousPrefecture', 'Code sous-préfecture', 'text', { maxLength: 10 }),
       F('nomSousPrefecture', 'Nom sous-préfecture', 'text', { required: true, maxLength: 30 }),
     ],
   },
@@ -392,9 +392,19 @@ export const REFERENTIEL_ROUTE_DATA: ReferentielRouteData[] = [
     menuGroup: 'geographie',
     apiPath: '/api/commune',
     createFields: [
-      F('codeCommune', 'Code commune', 'text', { maxLength: 10 }),
+      F('idSousPrefecture', 'Sous-préfecture', 'select', {
+        required: true,
+        optionsApiPath: '/api/sous-prefecture',
+        optionValueKey: 'id',
+        optionLabelKeys: ['codeSousPrefecture', 'nomSousPrefecture'],
+        optionDetailPath: 'departement.libelle',
+        optionDetailLabel: 'dépt',
+        payloadAsObjectId: true,
+      }),
       F('nomCommune', 'Nom commune', 'text', { required: true, maxLength: 30 }),
     ],
+    listColumnKeys: ['codeCommune', 'nomCommune', 'sousPrefecture'],
+    columnLabels: { codeCommune: 'Code', nomCommune: 'Commune', sousPrefecture: 'Sous-préfecture' },
   },
   {
     path: 'impact',
@@ -828,6 +838,8 @@ export const REFERENTIEL_ROUTE_DATA: ReferentielRouteData[] = [
         optionsApiPath: '/api/sous-prefecture',
         optionValueKey: 'id',
         optionLabelKeys: ['codeSousPrefecture', 'nomSousPrefecture'],
+        optionDetailPath: 'departement.libelle',
+        optionDetailLabel: 'dépt',
       }),
       F('idMilieuImplentation', 'Milieu d’implantation', 'select', {
         required: true,
@@ -835,10 +847,12 @@ export const REFERENTIEL_ROUTE_DATA: ReferentielRouteData[] = [
         optionValueKey: 'id',
         optionLabelKeys: ['codeMilieuImplentation', 'libelleTypeImplentation'],
       }),
-      F('idCommune', 'Commune (optionnel)', 'select', {
+      F('idCommune', 'Commune (optionnel, même sous-préfecture)', 'select', {
         optionsApiPath: '/api/commune',
         optionValueKey: 'id',
         optionLabelKeys: ['codeCommune', 'nomCommune'],
+        optionDetailPath: 'sousPrefecture.libelle',
+        optionDetailLabel: 'SP',
       }),
       F('nomLocalite', 'Nom localité', 'text', { required: true, maxLength: 30 }),
     ],

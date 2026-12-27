@@ -9,7 +9,7 @@ import { EFFECTIF_PROMU_CP_CREATE_FIELDS } from './effectif-promu-cp-forms.data'
   imports: [CommonModule, ReferentielListPageComponent],
   template: `
     <app-referentiel-list-page
-      inputTitle="Apprenant — Les centres promus (CP)"
+      inputTitle="Centres promus (classes passerelles)"
       inputSubtitle="Enregistrement des centres promus et effectifs correspondants pour les classes passerelles. Les centres promus n’apparaissent plus dans la liste CP standard."
       inputApiPath="/api/effectif-promu-cp"
       [inputPermissionFeature]="'SAISIE_DONNEES'"

@@ -21,14 +21,20 @@
     <div class="card-body pt-2">
       <div class="form-row">
         <div class="form-group col-md-4">
-          <label class="small text-muted" for="libelleRole">Libellé</label>
+          <label class="small text-muted" for="libelleRole">Libellé <span class="text-danger">*</span></label>
           <input
             id="libelleRole"
             class="form-control"
+            [class.is-invalid]="createAttempted && !newLibelleValid"
             [(ngModel)]="newRole.libelleRole"
             [disabled]="saving"
             placeholder="ex: Administrateur"
+            required
+            aria-describedby="libelleRoleError"
           />
+          <div id="libelleRoleError" class="invalid-feedback" *ngIf="createAttempted && !newLibelleValid">
+            Le libellé est obligatoire.
+          </div>
         </div>
         <div class="form-group col-md-8">
           <label class="small text-muted" for="descriptionRole">Description (optionnel)</label>
@@ -41,7 +47,8 @@
           />
         </div>
       </div>
-      <button class="btn btn-primary" (click)="create()" [disabled]="!canCreate()">
+      <p class="small text-muted mb-2"><span class="text-danger">*</span> Champ obligatoire</p>
+      <button class="btn btn-primary" (click)="create()" [disabled]="saving">
         <span *ngIf="saving">Enregistrement…</span>
         <span *ngIf="!saving">Ajouter</span>
       </button>
@@ -71,12 +78,16 @@
               </td>
               <td>
                 <span *ngIf="editingRoleId !== r.id">{{ r.libelleRole ?? '—' }}</span>
-                <input
-                  *ngIf="editingRoleId === r.id"
-                  class="form-control form-control-sm"
-                  [(ngModel)]="editRole!.libelleRole"
-                  [disabled]="saving"
-                />
+                <ng-container *ngIf="editingRoleId === r.id">
+                  <input
+                    class="form-control form-control-sm"
+                    [class.is-invalid]="!canSaveEdit() && !saving"
+                    [(ngModel)]="editRole!.libelleRole"
+                    [disabled]="saving"
+                    aria-label="Libellé du rôle"
+                  />
+                  <div class="invalid-feedback" *ngIf="!canSaveEdit() && !saving">Le libellé est obligatoire.</div>
+                </ng-container>
               </td>
               <td class="text-muted">
                 <span *ngIf="editingRoleId !== r.id">{{ r.descriptionRole ?? '—' }}</span>

@@ -51,12 +51,23 @@ export class ActeursComponent {
     });
   }
 
+  /** Vrai après un clic sur « Ajouter » : affiche les messages des champs obligatoires. */
+  createAttempted = false;
+
+  get newLibelleValid(): boolean {
+    return (this.newRole.libelleRole ?? '').trim().length > 0;
+  }
+
   canCreate(): boolean {
-    const libelle = (this.newRole.libelleRole ?? '').trim();
-    return libelle.length > 0 && !this.saving;
+    return this.newLibelleValid && !this.saving;
   }
 
   create(): void {
+    this.createAttempted = true;
+    if (!this.newLibelleValid) {
+      document.getElementById('libelleRole')?.focus();
+      return;
+    }
     if (!this.canCreate()) return;
     this.saving = true;
     this.errorMessage = null;
@@ -69,6 +80,7 @@ export class ActeursComponent {
     this.admin.createRole(payload).subscribe({
       next: () => {
         this.newRole = { libelleRole: '', descriptionRole: '' };
+        this.createAttempted = false;
         this.saving = false;
         this.reload();
       },

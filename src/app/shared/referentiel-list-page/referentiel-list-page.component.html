@@ -491,6 +491,7 @@
                       [id]="'cf-' + field.key"
                       [formControlName]="field.key"
                       [options]="menaFieldOptions(field)"
+                      [remoteSearch]="centreRemoteSearch(field)"
                       nullLabel="-- Sélectionner --"
                       inputClass="form-control form-control-sm"
                       [loading]="isFieldOptionsLoading(field)"
@@ -559,7 +560,7 @@
                       <div
                         class="mena-effectif-live-sum form-control form-control-sm bg-white mb-1"
                         [class.is-match]="effectifSumMatchesH"
-                        [class.is-mismatch]="!effectifSumMatchesH"
+                        [class.is-mismatch]="showEffectifErrors && !effectifSumMatchesH"
                         aria-live="off"
                       >
                         <span class="mena-effectif-live-sum__value">H {{ effectifPartsSumH }}</span>
@@ -573,7 +574,7 @@
                       <div
                         class="mena-effectif-live-sum form-control form-control-sm bg-white"
                         [class.is-match]="effectifSumMatchesF"
-                        [class.is-mismatch]="!effectifSumMatchesF"
+                        [class.is-mismatch]="showEffectifErrors && !effectifSumMatchesF"
                         aria-live="off"
                       >
                         <span class="mena-effectif-live-sum__value">F {{ effectifPartsSumF }}</span>
@@ -587,15 +588,19 @@
                       <div
                         class="small mt-1"
                         [class.text-success]="effectifChecksOk"
-                        [class.text-danger]="!effectifChecksOk"
+                        [class.text-danger]="showEffectifErrors"
+                        [class.text-muted]="!effectifChecksOk && !showEffectifErrors"
                       >
                         <ng-container *ngIf="effectifChecksOk">
                           Tranches d’âge, ivoiriens et handicap sont cohérents avec les totaux H/F.
                         </ng-container>
-                        <ng-container *ngIf="!effectifSumMatches">
+                        <ng-container *ngIf="!effectifChecksOk && !showEffectifErrors">
+                          Répartissez les effectifs dans les rubriques ci-dessous. Le contrôle complet se fait à l’enregistrement.
+                        </ng-container>
+                        <ng-container *ngIf="showEffectifErrors && !effectifSumMatches">
                           La somme des tranches d’âge H et F doit égaler chaque effectif total saisi.
                         </ng-container>
-                        <ul class="mb-0 pl-3 mt-1" *ngIf="effectifCoherenceMessages.length">
+                        <ul class="mb-0 pl-3 mt-1" *ngIf="showEffectifErrors && effectifCoherenceMessages.length">
                           <li *ngFor="let msg of effectifCoherenceMessages">{{ msg }}</li>
                         </ul>
                       </div>
@@ -604,7 +609,7 @@
                       <div
                         class="mena-effectif-live-sum form-control form-control-sm bg-white"
                         [class.is-match]="effectifSumMatches"
-                        [class.is-mismatch]="!effectifSumMatches"
+                        [class.is-mismatch]="showEffectifErrors && !effectifSumMatches"
                         aria-live="off"
                       >
                         <span class="mena-effectif-live-sum__value">{{ effectifPartsSum }}</span>
@@ -615,14 +620,18 @@
                           </ng-container>
                         </span>
                       </div>
-                      <div class="small mt-1" [class.text-success]="effectifChecksOk" [class.text-danger]="!effectifChecksOk">
+                      <div class="small mt-1" [class.text-success]="effectifChecksOk" [class.text-danger]="showEffectifErrors"
+                        [class.text-muted]="!effectifChecksOk && !showEffectifErrors">
                         <ng-container *ngIf="effectifChecksOk">
                           Les rubriques (tranches, ivoiriens, handicap) correspondent à l’effectif total.
                         </ng-container>
-                        <ng-container *ngIf="!effectifSumMatches">
+                        <ng-container *ngIf="!effectifChecksOk && !showEffectifErrors">
+                          Répartissez les effectifs dans les rubriques ci-dessous. Le contrôle complet se fait à l’enregistrement.
+                        </ng-container>
+                        <ng-container *ngIf="showEffectifErrors && !effectifSumMatches">
                           La somme des rubriques doit être égale à l’effectif total.
                         </ng-container>
-                        <ul class="mb-0 pl-3 mt-1" *ngIf="effectifCoherenceMessages.length">
+                        <ul class="mb-0 pl-3 mt-1" *ngIf="showEffectifErrors && effectifCoherenceMessages.length">
                           <li *ngFor="let msg of effectifCoherenceMessages">{{ msg }}</li>
                         </ul>
                       </div>
@@ -690,7 +699,7 @@
               <button
                 type="submit"
                 class="btn btn-primary btn-sm mena-btn-add"
-                [disabled]="formSubmitting || effectifSubmitBlockedBySum"
+                [disabled]="formSubmitting"
               >
                 {{
                   formSubmitting

@@ -44,11 +44,42 @@ export function canViewAnyMenuFeature(
   return auth.hasAnyPermission(features.map((f) => menuPermissionKey(f, action)));
 }
 
+/** Rôles qui valident les visites des conseillers après le coordonnateur (workflow transversal). */
+const VISITE_UPPER_VALIDATOR_ROLES = ['SUPERVISEUR', 'SUPERVISEUR_AENF', 'DIRECTEUR'];
+
+/**
+ * Page « Suivi conseiller » (visites des conseillers) : utilisée par le conseiller (saisie),
+ * le coordonnateur (VALIDATION_VISITES_CONSEILLER) puis les validateurs des paliers suivants
+ * (SAISIE_DONNEES:VALIDER). Même règle pour le lien du menu et la garde de route.
+ */
+export function canAccessSuiviConseiller(
+  auth: Pick<AuthService, 'currentSession' | 'hasPermission' | 'hasAnyPermission'>,
+): boolean {
+  const session = auth.currentSession;
+  if (bypassesMenuRbac(session)) {
+    return true;
+  }
+  if (
+    auth.hasAnyPermission([
+      menuPermissionKey(MENU_FEATURES.SUIVI_CONSEILLER),
+      menuPermissionKey(MENU_FEATURES.POINTS_VISITES),
+      menuPermissionKey(MENU_FEATURES.POINTS_VISITES, 'CREER'),
+      menuPermissionKey(MENU_FEATURES.VALIDATION_VISITES_CONSEILLER),
+      menuPermissionKey(MENU_FEATURES.VALIDATION_VISITES_CONSEILLER, 'VALIDER'),
+    ])
+  ) {
+    return true;
+  }
+  const upperValidator = (session?.roles ?? []).some((r) => VISITE_UPPER_VALIDATOR_ROLES.includes(r));
+  return upperValidator && auth.hasPermission(menuPermissionKey(MENU_FEATURES.SAISIE_DONNEES, 'VALIDER'));
+}
+
 export const CENTRES_MENU_FEATURES = [
   MENU_FEATURES.CENTRES_ALPHA,
   MENU_FEATURES.CENTRES_CEC,
   MENU_FEATURES.CENTRES_CP,
   MENU_FEATURES.CENTRES_SIE,
+  MENU_FEATURES.CENTRES_CP_PROMUS,
 ] as const;
 
 export const APPRENANT_MENU_FEATURES = [
@@ -56,7 +87,6 @@ export const APPRENANT_MENU_FEATURES = [
   MENU_FEATURES.APPRENANT_ABANDON,
   MENU_FEATURES.APPRENANT_PASSAGE,
   MENU_FEATURES.APPRENANT_HANDICAP,
-  MENU_FEATURES.APPRENANT_CENTRES_PROMUS,
   MENU_FEATURES.APPRENANT_REVERSE_FORMEL_SIE,
   MENU_FEATURES.APPRENANT_ADMIS_CEPE,
   MENU_FEATURES.APPRENANT_INTEGRES_FORMEL_CP,
@@ -67,4 +97,5 @@ export const ADMIN_MENU_FEATURES = [
   MENU_FEATURES.ADMIN_UTILISATEURS,
   MENU_FEATURES.ADMIN_ACTEURS,
   MENU_FEATURES.ADMIN_ROLE_PERMISSIONS,
+  MENU_FEATURES.ADMIN_PORTEFEUILLES,
 ] as const;

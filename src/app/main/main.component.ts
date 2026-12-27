@@ -27,8 +27,12 @@ export class MainComponent implements OnInit, OnDestroy {
   alertsMenuOpen = false;
   logoutModalOpen = false;
 
+  /** Clés des alertes non lues au moment où la cloche a été ouverte. */
+  newAlertKeys = new Set<string>();
+
   workflowNotifications: WorkflowNotificationSnapshot = {
     total: 0,
+    unread: 0,
     returns: { total: 0, items: [] },
     pending: { total: 0, items: [] },
     entries: [],
@@ -98,21 +102,29 @@ export class MainComponent implements OnInit, OnDestroy {
     }
   }
 
-  @HostListener('document:click', ['$event'])
+  /** Ouverture/fermeture de la cloche : uniquement via son propre bouton. */
   toggleAlertsMenu(event: Event): void {
     event.preventDefault();
     event.stopPropagation();
     this.alertsMenuOpen = !this.alertsMenuOpen;
     if (this.alertsMenuOpen) {
-      this.workflowNotificationsService.refresh();
+      this.newAlertKeys = new Set();
+      this.workflowNotificationsService.openAndMarkRead((keys) => (this.newAlertKeys = keys));
       this.userMenuOpen = false;
     }
+  }
+
+  /** Alerte à mettre en évidence : elle était non lue à l'ouverture de la cloche. */
+  isNewAlert(key: string | null): boolean {
+    return key != null && this.newAlertKeys.has(key);
   }
 
   closeAlertsMenu(): void {
     this.alertsMenuOpen = false;
   }
 
+  /** Ferme les menus au clic extérieur, sans jamais bloquer l'action par défaut (cases à cocher, selects…). */
+  @HostListener('document:click', ['$event'])
   onDocumentClick(event: MouseEvent): void {
     const el = event.target as HTMLElement | null;
     if (el?.closest('[data-mena-user-menu]')) {

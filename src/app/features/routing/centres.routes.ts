@@ -3,6 +3,7 @@ import { MENU_FEATURES } from '@core/config/menu-rbac.config';
 import { withMenuPermission } from '@core/routing/route-permissions';
 import { AlphaCentresComponent } from '@features/centres/alpha/alpha-centres.component';
 import { SimpleCentreTypePageComponent } from '@features/centres/simple-centre-type-page.component';
+import { EffectifCentresPromusCpPageComponent } from '@features/apprenant/effectif/effectif-centres-promus-cp-page.component';
 
 export const centresFeatureRoutes: Routes = [
   withMenuPermission(
@@ -19,7 +20,7 @@ export const centresFeatureRoutes: Routes = [
         createInitiallyOpen: true,
       },
     },
-    MENU_FEATURES.CENTRES_ALPHA,
+    MENU_FEATURES.CENTRES_ALPHA, 'CREER',
   ),
   withMenuPermission(
     {
@@ -48,7 +49,7 @@ export const centresFeatureRoutes: Routes = [
         createInitiallyOpen: true,
       },
     },
-    MENU_FEATURES.CENTRES_CEC,
+    MENU_FEATURES.CENTRES_CEC, 'CREER',
   ),
   withMenuPermission(
     {
@@ -78,7 +79,7 @@ export const centresFeatureRoutes: Routes = [
         createInitiallyOpen: true,
       },
     },
-    MENU_FEATURES.CENTRES_CP,
+    MENU_FEATURES.CENTRES_CP, 'CREER',
   ),
   withMenuPermission(
     {
@@ -108,7 +109,7 @@ export const centresFeatureRoutes: Routes = [
         createInitiallyOpen: true,
       },
     },
-    MENU_FEATURES.CENTRES_SIE,
+    MENU_FEATURES.CENTRES_SIE, 'CREER',
   ),
   withMenuPermission(
     {
@@ -123,5 +124,9 @@ export const centresFeatureRoutes: Routes = [
       },
     },
     MENU_FEATURES.CENTRES_SIE,
+  ),
+  withMenuPermission(
+    { path: 'centres/cp-promus', component: EffectifCentresPromusCpPageComponent },
+    MENU_FEATURES.CENTRES_CP_PROMUS,
   ),
 ];

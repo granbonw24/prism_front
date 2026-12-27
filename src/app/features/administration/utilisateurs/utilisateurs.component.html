@@ -340,12 +340,14 @@
             <span *ngIf="requiresScope(createSelectedRoleId)" class="text-danger">*</span>
           </div>
           <div class="alert alert-info py-2 small" *ngIf="requiresScope(createSelectedRoleId)">
-            Renseigner la zone couverte par l’utilisateur pour filtrer les données qui le concernent.
+            {{ scopeHint(createSelectedRoleId) }}
           </div>
           <div class="form-row">
             <div class="form-group col-md-6" *ngFor="let scope of scopeConfigs">
-              <label class="small text-muted">{{ scope.label }}</label>
+              <label class="small text-muted">{{ scope.label }}
+                <span *ngIf="scopeRequired(createSelectedRoleId, scope.key)" class="text-danger">*</span></label>
               <app-mena-searchable-select
+                [attr.data-scope]="scope.key"
                 [ngModel]="createForm[scope.key]"
                 (ngModelChange)="onScopeChanged(createForm, scope.key, $event)"
                 [options]="menaScopeOptions(scope.key, createForm)"
@@ -554,12 +556,14 @@
             <span *ngIf="requiresScope(editSelectedRoleId)" class="text-danger">*</span>
           </div>
           <div class="alert alert-info py-2 small" *ngIf="requiresScope(editSelectedRoleId)">
-            Renseigner la zone couverte par l’utilisateur pour filtrer les données qui le concernent.
+            {{ scopeHint(editSelectedRoleId) }}
           </div>
           <div class="form-row">
             <div class="form-group col-md-6" *ngFor="let scope of scopeConfigs">
-              <label class="small text-muted">{{ scope.label }}</label>
+              <label class="small text-muted">{{ scope.label }}
+                <span *ngIf="scopeRequired(editSelectedRoleId, scope.key)" class="text-danger">*</span></label>
               <app-mena-searchable-select [loading]="loading"
+                [attr.data-scope]="scope.key"
                 [ngModel]="editForm[scope.key]"
                 (ngModelChange)="onScopeChanged(editForm, scope.key, $event)"
                 [options]="menaScopeOptions(scope.key, editForm)"

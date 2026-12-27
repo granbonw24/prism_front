@@ -16,8 +16,8 @@ import {
   readWorkflowDeepLinkRecordId,
   readWorkflowDeepLinkTab,
 } from '@core/workflow/workflow-deep-link.util';
-import { Subscription } from 'rxjs';
-import { finalize } from 'rxjs/operators';
+import { Observable, Subscription } from 'rxjs';
+import { finalize, map } from 'rxjs/operators';
 import type { ReferentielFormField } from '@core/config/referentiel-form.types';
 import { filterVisibleListColumns } from '@core/config/list-column-visibility';
 import { resolveColumnHeaderLabel } from '@core/config/referentiel-column-labels';
@@ -33,6 +33,7 @@ import { ConfirmDeleteComponent } from '@shared/confirm-delete/confirm-delete.co
 import { MenaRowActionButtonComponent } from '@shared/mena-row-action-button/mena-row-action-button.component';
 import { MenaSearchableSelectComponent } from '@shared/mena-searchable-select/mena-searchable-select.component';
 import {
+  MenaSelectOption,
   sortByLabel,
   refEntityLabelForSelect,
   toMenaSelectOptionsFromPairs,
@@ -76,12 +77,18 @@ import {
   isIvoirienKey,
   isNonIvoirienKey,
 } from '@features/apprenant/effectif/effectif-field-gender.util';
+import { confirmEditOfOtherAuthor } from '@core/workflow/other-author-edit-confirm.util';
 
 /**
  * Paramètres pour les listes déroulantes « centre » (API paginée).
  * Plafonné comme côté serveur (PageableUtils.MAX_PAGE_SIZE = 2000).
  */
-const CENTRE_OPTIONS_PAGE_PARAMS = { page: '0', size: '2000' };
+/**
+ * Sélecteurs de centre (alpha / cec / cp / sie) : première page seulement, la suite par recherche serveur
+ * ({@link ReferentielListPageComponent.centreRemoteSearch}). Auparavant : jusqu'à 2000 centres, tronqué au-delà.
+ */
+const CENTRE_OPTIONS_PAGE_PARAMS = { page: '0', size: '20', sort: 'id,asc' };
+const CENTRE_OPTIONS_PATH_ROOTS = new Set(['/api/alpha', '/api/cec', '/api/cp', '/api/sie']);
 
 type WorkflowStatus =
   | 'BROUILLON'
@@ -93,6 +100,16 @@ type WorkflowStatus =
   | 'RETOURNE';
 
 type WorkflowDecisionAction = 'rejeter' | 'retourner';
+
+/** Valeur texte d'un chemin pointé dans une ligne d'API (ex. `departement.libelle`). */
+function optionDetailValue(row: Record<string, unknown>, path: string): string | null {
+  let cur: unknown = row;
+  for (const part of path.split('.')) {
+    if (cur == null || typeof cur !== 'object') return null;
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return typeof cur === 'string' && cur.trim() ? cur.trim() : typeof cur === 'number' ? String(cur) : null;
+}
 
 @Component({
   selector: 'app-referentiel-list-page',
@@ -360,6 +377,74 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
     return toMenaSelectOptionsFromPairs(this.addFormContextOptions ?? []);
   }
 
+  private readonly centreSearchFns = new Map<string, (q: string) => Observable<MenaSelectOption[]>>();
+
+  /**
+   * Recherche serveur pour les sélecteurs de centre (undefined pour les autres champs) : les centres trouvés
+   * rejoignent les options du champ (libellé de la valeur choisie, auto-sélection inchangée).
+   */
+  centreRemoteSearch(field: ReferentielFormField): ((q: string) => Observable<MenaSelectOption[]>) | undefined {
+    const optPath = field.optionsApiPath ?? '';
+    const pathRoot = optPath.split('?')[0] ?? optPath;
+    if (field.type !== 'select' || field.options?.length || !CENTRE_OPTIONS_PATH_ROOTS.has(pathRoot)) {
+      return undefined;
+    }
+    const cacheKey = this.optionsCacheKey(field);
+    let fn = this.centreSearchFns.get(cacheKey);
+    if (!fn) {
+      fn = (q: string) =>
+        this.http
+          .get<unknown>(`${this.apiBaseUrl}${pathRoot}`, {
+            params: { ...CENTRE_OPTIONS_PAGE_PARAMS, ...this.parseOptionsQueryParams(optPath), ...(q ? { q } : {}) },
+          })
+          .pipe(
+            map((body) => {
+              const found = unwrapListBody(body)
+                .map((row) => this.toOption(field, row as Record<string, unknown>))
+                .filter((x): x is { value: string | number; label: string } => x != null);
+              const cur = this.fieldOptions[cacheKey] ?? [];
+              const extra = found.filter((o) => !cur.some((c) => String(c.value) === String(o.value)));
+              if (extra.length) {
+                this.fieldOptions[cacheKey] = [...cur, ...extra];
+              }
+              return toMenaSelectOptionsFromPairs(sortByLabel(found, (o) => o.label));
+            }),
+          );
+      this.centreSearchFns.set(cacheKey, fn);
+    }
+    return fn;
+  }
+
+  /**
+   * Modification : le centre de la fiche peut être hors de la première page d'options. Chargement ciblé
+   * (?id=) enregistré comme amorce, fusionnée par les deux chemins de {@link loadFieldOptions}.
+   */
+  private ensureCentreValueOptions(): void {
+    for (const field of this.fieldsForForm) {
+      if (!this.centreRemoteSearch(field)) continue;
+      const cacheKey = this.optionsCacheKey(field);
+      const value = this.recordForm?.get(field.key)?.value;
+      if (value == null || value === '' || this.optionSeeds[cacheKey]) continue;
+      if ((this.fieldOptions[cacheKey] ?? []).some((o) => String(o.value) === String(value))) continue;
+      const optPath = field.optionsApiPath ?? '';
+      const pathRoot = optPath.split('?')[0] ?? optPath;
+      const sub = this.http
+        .get<unknown>(`${this.apiBaseUrl}${pathRoot}`, { params: { page: '0', size: '1', id: String(value) } })
+        .subscribe({
+          next: (body) => {
+            const row = unwrapListBody(body)[0] as Record<string, unknown> | undefined;
+            const opt = row ? this.toOption(field, row) : null;
+            if (opt && !this.optionSeeds[cacheKey]) {
+              this.optionSeeds[cacheKey] = opt;
+              this.mergeSeedIntoFieldOptions(cacheKey);
+            }
+          },
+          error: () => undefined,
+        });
+      this.optionSubs.push(sub);
+    }
+  }
+
   menaFieldOptions(field: ReferentielFormField) {
     return toMenaSelectOptionsFromPairs(this.getFieldOptions(field));
   }
@@ -451,6 +536,19 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
     return field.readOnly === true;
   }
 
+  /** Après un refus d'enregistrement : amène le message d'erreur (haut du formulaire) à l'écran. */
+  private scrollToFormError(): void {
+    setTimeout(() => {
+      document
+        .querySelector('.mena-modal.show .alert-danger, .modal.show .alert-danger')
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
+  }
+
+  /**
+   * Indique un formulaire d'effectif encore incohérent. N'est plus utilisé pour désactiver « Enregistrer » :
+   * le clic doit rester possible pour afficher les contrôles en rouge (ils sont masqués pendant la saisie).
+   */
   get effectifSubmitBlockedBySum(): boolean {
     if (!this.inputEffectifDenseForm) {
       return false;
@@ -477,6 +575,21 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
       return this.effectifCoherenceMessages.length === 0;
     }
     return this.effectifSumMatches && this.effectifCoherenceMessages.length === 0;
+  }
+
+  /**
+   * Vrai après un clic sur Enregistrer : les contrôles en erreur s'affichent alors en rouge.
+   * Avant, pendant la saisie des totaux, on n'affiche qu'une progression neutre (retour de tests :
+   * « lors de la saisie des effectifs totaux, cela affiche déjà les alertes en rouge »).
+   */
+  effectifValidationRevealed = false;
+
+  /** Erreurs visibles : après Enregistrer, ou dès que la répartition est complète mais incohérente. */
+  get showEffectifErrors(): boolean {
+    if (this.effectifChecksOk) {
+      return false;
+    }
+    return this.effectifValidationRevealed || this.effectifSumMatches;
   }
 
   get effectifPartitionLabel(): string {
@@ -1104,6 +1217,7 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
     }
     this.formError = null;
     this.formMode = 'create';
+    this.effectifValidationRevealed = false;
     this.editingId = null;
     this.optionSeeds = {};
     this.syncInputsFromParent();
@@ -1179,10 +1293,18 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
         return;
       }
       seen.add(key);
-      fields.push({
-        label: label ?? this.columnHeaderLabel(key),
-        value: this.formatCell(row[key], key),
-      });
+      const finalLabel = label ?? this.columnHeaderLabel(key);
+      const value = this.formatCell(row[key], key);
+      // Même libellé déjà affiché (ex. idPeriodeActivite puis periodeActivite) : garder une seule ligne,
+      // en préférant la valeur renseignée.
+      const existing = fields.find((x) => x.label.toLowerCase() === finalLabel.toLowerCase());
+      if (existing) {
+        if ((!existing.value || existing.value === '—') && value && value !== '—') {
+          existing.value = value;
+        }
+        return;
+      }
+      fields.push({ label: finalLabel, value });
     };
     for (const f of this.fieldsForForm) {
       push(f.key, f.label);
@@ -1191,7 +1313,52 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
     for (const k of keys) {
       push(k);
     }
+    fields.push(...this.validationDetailFields(row));
     return fields;
+  }
+
+  /**
+   * Champs techniques du circuit de validation (workflowStatut, workflowEditable…) : jamais affichés tels
+   * quels (retour de tests : « enlever le mot workflow »). Remplacés par la section « Circuit de validation ».
+   */
+  private isTechnicalDetailKey(key: string): boolean {
+    return (
+      /^workflow/i.test(key) ||
+      /^valide(Coord|Sup|Central)Nom$/.test(key) ||
+      // Anciens indicateurs de validation : remplacés par le circuit de validation, ils pouvaient le contredire
+      // (ex. « En attente coordonnateur » sur un brouillon).
+      /^validee(Coordonnateur|Superviseur|Centrale|Iepp)$/.test(key) ||
+      key === 'niveauValidation' ||
+      key === 'statutValidation' ||
+      // Identifiants internes, sans intérêt pour l'utilisateur.
+      key === 'id' ||
+      key === 'idIep' ||
+      key === 'idDrena' ||
+      key === 'resourcePath' ||
+      key === 'recordId'
+    );
+  }
+
+  private validationDetailFields(row: Record<string, unknown>): MenaRecordDetailField[] {
+    const text = (k: string) => {
+      const v = row[k];
+      return typeof v === 'string' && v.trim() ? v.trim() : null;
+    };
+    const items: Array<[string, string | null]> = [
+      ['Statut', text('workflowStatutLibelle') ?? text('workflowOngletLibelle')],
+      ['Saisi par', text('workflowProprietaire')],
+      ['Soumis par', text('workflowSoumisPar')],
+      ['Motif du rejet', text('workflowMotifRejet')],
+      ['Commentaire du retour', text('workflowCommentaireRetour')],
+    ];
+    const present = items.filter(([, v]) => v != null);
+    if (!present.length) {
+      return [];
+    }
+    return [
+      { label: 'Circuit de validation', value: '', section: true },
+      ...present.map(([label, value]) => ({ label, value: value as string })),
+    ];
   }
 
   /**
@@ -1309,6 +1476,9 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
 
   /** Évite le doublon id brut + objet référentiel enrichi (ex. performance : idPeriodeActivite + periodeActivite). */
   private shouldSkipDetailKey(key: string, row: Record<string, unknown>): boolean {
+    if (this.isTechnicalDetailKey(key)) {
+      return true;
+    }
     const refByIdKey: Record<string, string> = {
       idPeriodeActivite: 'periodeActivite',
       idAlpha: 'alpha',
@@ -1334,13 +1504,18 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
     if (id == null) {
       return;
     }
+    if (!confirmEditOfOtherAuthor(this.auth, row)) {
+      return;
+    }
     this.formError = null;
     this.formMode = 'edit';
+    this.effectifValidationRevealed = false;
     this.editingId = id;
     this.captureOptionSeedsFromRow(row);
     this.refreshEffectifFormLayout();
     this.loadFieldOptions();
     this.recordForm = this.buildRecordForm(this.rowToFormValues(row));
+    this.ensureCentreValueOptions();
     this.formModalOpen = true;
   }
 
@@ -1359,6 +1534,7 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
     }
     this.ensureAutoSelectedFields();
     this.recordForm.markAllAsTouched();
+    this.effectifValidationRevealed = true;
     if (this.recordForm.invalid) {
       const missing = this.fieldsForForm
         .filter((f) => this.recordForm?.get(f.key)?.invalid)
@@ -1367,6 +1543,13 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
         missing.length > 0
           ? `Formulaire incomplet : ${missing.join(', ')}.`
           : 'Formulaire incomplet : vérifiez les champs obligatoires.';
+      this.scrollToFormError();
+      return;
+    }
+    if (this.hasEffectifTotalControl && !this.effectifSumMatches) {
+      this.formError =
+        `La somme des effectifs saisis (${this.effectifPartsSum}) doit être égale à l’effectif total (${this.effectifTotalTarget}).`;
+      this.scrollToFormError();
       return;
     }
     if (this.inputEffectifDenseForm && this.recordForm) {
@@ -1376,13 +1559,9 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
       );
       if (subsetErrors.length > 0) {
         this.formError = subsetErrors[0];
+        this.scrollToFormError();
         return;
       }
-    }
-    if (this.hasEffectifTotalControl && !this.effectifSumMatches) {
-      this.formError =
-        `La somme des effectifs saisis (${this.effectifPartsSum}) doit être égale à l’effectif total (${this.effectifTotalTarget}).`;
-      return;
     }
     const payload = this.buildPayload(this.recordForm.getRawValue());
     this.formSubmitting = true;
@@ -1701,6 +1880,8 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
     }
     const fallbacks: Record<string, string[]> = {
       idCentre: ['Alpha', 'Centre', 'alpha', 'centre'],
+      // Performance, contrôle… : l'API renvoie l'objet « alpha » ; sans ce lien, le centre restait vide en modification.
+      idAlpha: ['Alpha', 'alpha'],
       idPeriodeActivite: ['PeriodeActivite', 'periodeActivite'],
       idNiveauAlpha: ['NiveauAlpha', 'niveauAlpha'],
       idNiveauCp: ['NiveauCp', 'niveauCp'],
@@ -2221,14 +2402,13 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
         this.applyCachedAutoSelect(field);
         continue;
       }
-      const centreOptionsPathRoots = new Set(['/api/alpha', '/api/cec', '/api/cp', '/api/sie']);
       const optPath = field.optionsApiPath ?? '';
       const pathRoot = optPath.split('?')[0] ?? optPath;
       const extraParams = this.parseOptionsQueryParams(optPath);
       this.fieldOptionsLoadingKeys.add(cacheKey);
       const sub = this.http
         .get<unknown>(`${this.apiBaseUrl}${pathRoot}`, {
-          params: centreOptionsPathRoots.has(pathRoot)
+          params: CENTRE_OPTIONS_PATH_ROOTS.has(pathRoot)
             ? { ...CENTRE_OPTIONS_PAGE_PARAMS, ...extraParams }
             : Object.keys(extraParams).length ? extraParams : undefined,
         })
@@ -2356,9 +2536,11 @@ export class ReferentielListPageComponent implements OnInit, OnDestroy, OnChange
     if (typeof valueRaw !== 'string' && typeof valueRaw !== 'number') return null;
 
     const labelKeys = field.optionLabelKeys ?? ['libelle', 'nom', 'label'];
+    const base = refEntityLabelForSelect(row, labelKeys);
+    const detail = field.optionDetailPath ? optionDetailValue(row, field.optionDetailPath) : null;
     return {
       value: valueRaw,
-      label: refEntityLabelForSelect(row, labelKeys),
+      label: detail ? `${base} (${field.optionDetailLabel ? field.optionDetailLabel + ' ' : ''}${detail})` : base,
     };
   }
 

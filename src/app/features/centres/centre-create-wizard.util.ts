@@ -1,4 +1,5 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { unwrapListBody } from '@core/http/unwrap-spring-page';
 import { Observable, map, of, tap } from 'rxjs';
 import { PromoteurOption, promoteurDetailsFromApi, refOptionLabel } from '@models/centre';
 
@@ -78,6 +79,8 @@ export function fetchPromoteurOptionDetails(
       const idx = promoteurs.findIndex((p) => p.id === id);
       if (idx >= 0) {
         promoteurs[idx] = { ...promoteurs[idx], ...option, details: option.details ?? promoteurs[idx].details };
+      } else {
+        promoteurs.push(option);
       }
     }),
   );
@@ -121,4 +124,42 @@ export function formatCampagnePeriodLabel(
   const b = formatDateFr(fin);
   if (a && b) return `${a} → ${b}`;
   return a || b || undefined;
+}
+
+/** Promoteur de l'API (liste ou page) vers l'option de sélection. */
+export function promoteurOptionFromApi(x: Record<string, unknown>): PromoteurOption {
+  return {
+    id: Number(x['id'] ?? x['idPromoteur']),
+    code: (x['codePromoteur'] as string | undefined) ?? undefined,
+    libelle: (x['libellePromoteur'] as string | undefined) ?? undefined,
+    details: promoteurDetailsFromApi(x),
+  };
+}
+
+/** Nombre de promoteurs proposés par recherche. */
+export const PROMOTEUR_SEARCH_SIZE = 20;
+
+/**
+ * Recherche serveur des promoteurs (nom, code) : remplace le téléchargement de tout le référentiel (plusieurs
+ * milliers de lignes). Les résultats sont ajoutés à {@code known} (libellés du récapitulatif, détails).
+ */
+export function searchPromoteurOptions(
+  http: HttpClient,
+  apiBaseUrl: string,
+  known: PromoteurOption[],
+  q: string,
+): Observable<PromoteurOption[]> {
+  const params = new HttpParams({
+    fromObject: { page: '0', size: String(PROMOTEUR_SEARCH_SIZE), sort: 'libellePromoteur,asc', ...(q ? { q } : {}) },
+  });
+  return http.get<unknown>(`${apiBaseUrl}/api/promoteur/paged`, { params }).pipe(
+    map((body) => (unwrapListBody(body) as Record<string, unknown>[]).map(promoteurOptionFromApi)),
+    tap((found) => {
+      for (const o of found) {
+        const idx = known.findIndex((p) => p.id === o.id);
+        if (idx >= 0) known[idx] = { ...known[idx], ...o };
+        else known.push(o);
+      }
+    }),
+  );
 }

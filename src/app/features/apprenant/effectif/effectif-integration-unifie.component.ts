@@ -124,6 +124,7 @@ const INTEGRATION_CONFIG: Record<IntegrationKind, IntegrationConfig> = {
     listColumnKeys: [
       'periodeActivite',
       'anneeScolaire',
+      'centre',
       'niveauSie',
       'effectifReverseFormelSieNiveauH',
       'effectifReverseFormelSieNiveauF',

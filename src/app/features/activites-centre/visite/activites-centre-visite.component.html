@@ -115,11 +115,11 @@
               <th *ngIf="showMaitriseColumns">Écriture</th>
               <th *ngIf="showMaitriseColumns">Calcul</th>
               <th *ngIf="showMaitriseColumns">CVC</th>
-              <th style="width: 12rem" class="text-center">Actions</th>
+              <th style="width: 12rem" class="text-center mena-col-actions">Actions</th>
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let row of filteredRows">
+            <tr *ngFor="let row of listPager.slice(filteredRows)">
               <td class="text-muted">{{ row.id }}</td>
               <td>
                 <span [class]="validationIndicatorClass(row)" [title]="workflowDecisionTooltip(row)">{{ validationIndicator(row) }}</span>
@@ -171,9 +171,9 @@
                     (clicked)="openEdit(row, 'suivi')"
                   />
                   <app-mena-row-action
-                    *ngIf="canValidateCoordonnateur || canValidateSuivi"
+                    *ngIf="canValidateCoordonnateur || canValidateSuivi || canValidateUpperWorkflowLevel(row)"
                     variant="validate"
-                    [title]="isRowValidated(row) ? 'Déjà validé' : 'Valider'"
+                    [title]="isRowValidated(row) && !canValidateUpperWorkflowLevel(row) ? 'Déjà validé' : 'Valider'"
                     ariaLabel="Valider"
                     [disabled]="saving || workflowSubmittingId === row.id || !canValidateRow(row)"
                     (clicked)="askValidation(row)"
@@ -211,6 +211,15 @@
           </tbody>
         </table>
       </div>
+      <app-mena-pagination
+        class="d-block px-2 pb-2"
+        [page]="listPager.effectivePage(filteredRows.length)"
+        [size]="listPager.size"
+        [totalElements]="filteredRows.length"
+        unitLabel="ligne(s)"
+        (pageChange)="listPager.page = $event"
+        (sizeChange)="listPager.setSize($event)"
+      />
     </div>
   </div>
 </div>
@@ -235,6 +244,8 @@
               [(ngModel)]="form.idAlpha"
               (ngModelChange)="onAlphaFormChange()"
               [options]="menaAlphaFormOptions()"
+              [remoteSearch]="alphaLookup.search"
+              placeholder="Rechercher un centre (nom ou code)…"
               inputClass="form-control form-control-sm"
               [disabled]="saving || loading"
               [loading]="loading"
@@ -401,7 +412,7 @@
         </button>
       </div>
       <div class="modal-body">
-        <p class="mb-2">Avez verifié les documents physique rattachés a cette valiation ?</p>
+        <p class="mb-2">Avez-vous vérifié les documents physiques rattachés à cette validation ?</p>
         <div class="small text-muted">
           Ligne concernée : <strong>{{ alphaLabel(validationTarget) }}</strong>
         </div>

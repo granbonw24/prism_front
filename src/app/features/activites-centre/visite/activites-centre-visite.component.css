@@ -114,3 +114,15 @@
 .mena-rating-option:hover {
   border-color: #858796;
 }
+
+/*
+ * Tableau large (jusqu'à 12+ colonnes) : la colonne Actions (détail, valider, renvoyer) reste visible
+ * à droite pendant le défilement horizontal, au lieu d'être masquée hors écran.
+ */
+.mena-table th.mena-col-actions,
+.mena-table td.mena-col-actions {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  box-shadow: -2px 0 4px rgba(0, 0, 0, 0.06);
+}

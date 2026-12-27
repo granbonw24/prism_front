@@ -4,7 +4,6 @@ import { CampagnePageComponent } from './centres-autorisations/campagne/campagne
 import { CategorieAppuiPageComponent } from './others/categorie-appui/categorie-appui-page.component';
 import { CivilitePageComponent } from './others/civilite/civilite-page.component';
 import { CommunautePageComponent } from './others/communaute/communaute-page.component';
-import { CompetencePageComponent } from './others/competence/competence-page.component';
 import { DesignationPageComponent } from './others/designation/designation-page.component';
 import { SourceFinancementPageComponent } from './others/source-financement/source-financement-page.component';
 import { DifficultePageComponent } from './others/difficulte/difficulte-page.component';
@@ -64,7 +63,7 @@ export const REFERENTIEL_LIST_PAGE_BY_PATH: Record<string, Type<unknown>> = {
   "categorieappui": CategorieAppuiPageComponent,
   "civilite": CivilitePageComponent,
   "communaute": CommunautePageComponent,
-  "competence": CompetencePageComponent,
+  // "competence" : masqué (2026-09-02) comme sa route dans referentiel-routes.data.ts.
   "designation": DesignationPageComponent,
   "source-financement": SourceFinancementPageComponent,
   "difficulte": DifficultePageComponent,

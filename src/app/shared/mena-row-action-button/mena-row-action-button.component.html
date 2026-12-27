@@ -6,6 +6,7 @@
   [attr.aria-label]="effectiveAriaLabel"
 >
   <i [class]="icon" aria-hidden="true"></i>
+  <span class="mena-btn-action__label" aria-hidden="true">{{ visibleLabel }}</span>
 </a>
 <button
   *ngIf="!useLink"
@@ -17,4 +18,5 @@
   (click)="onClick($event)"
 >
   <i [class]="icon" aria-hidden="true"></i>
+  <span class="mena-btn-action__label" aria-hidden="true">{{ visibleLabel }}</span>
 </button>

@@ -7,12 +7,14 @@ import { BehaviorSubject, Observable, catchError, map, of } from 'rxjs';
 import { workflowPendingValidateQueryParams, workflowReturnCorrectQueryParams } from './workflow-deep-link.util';
 import {
   listPathForWorkflowReturn,
+  workflowReturnItemLabel,
   workflowReturnItemTitle,
   type WorkflowReturnAlert,
   type WorkflowReturnAlertItem,
 } from './workflow-return-alert.util';
 
-export type WorkflowNotificationKind = 'return' | 'pending';
+/** `info` : fiche renvoyée au conseiller, affichée pour suivi, hors badge. */
+export type WorkflowNotificationKind = 'return' | 'pending' | 'info';
 
 export type WorkflowNotificationEntry = {
   kind: WorkflowNotificationKind;
@@ -20,10 +22,15 @@ export type WorkflowNotificationEntry = {
   subtitle: string;
   listPath: string;
   queryParams: Record<string, string>;
+  notifKey: string | null;
+  lu: boolean;
 };
 
 export type WorkflowNotificationSnapshot = {
+  /** Fiches encore à traiter (à valider + à corriger) : valeur du badge de la cloche. */
   total: number;
+  /** Alertes jamais consultées : mises en évidence à l'ouverture de la cloche. */
+  unread: number;
   returns: WorkflowReturnAlert;
   pending: WorkflowReturnAlert;
   entries: WorkflowNotificationEntry[];
@@ -64,6 +71,40 @@ export class WorkflowNotificationCenterService {
     this.fetchSnapshot().subscribe((snap) => this.snapshot$.next(snap));
   }
 
+  /**
+   * Ouverture de la cloche : recharge les alertes, signale celles qui étaient nouvelles (pour les mettre en
+   * évidence tant que le menu est ouvert), puis les enregistre « lues » en base. Le badge, lui, compte les
+   * fiches encore à traiter : il ne baisse qu'au traitement (validation, correction).
+   * Un échec réseau est ignoré : les alertes restent « non lues » côté serveur.
+   */
+  openAndMarkRead(onNewKeys: (keys: Set<string>) => void): void {
+    this.fetchSnapshot().subscribe((snap) => {
+      const keys = snap.entries.filter((e) => !e.lu && e.notifKey).map((e) => e.notifKey as string);
+      onNewKeys(new Set(keys));
+      this.snapshot$.next(snap);
+      if (keys.length === 0) {
+        return;
+      }
+      this.http
+        .post(`${this.apiBaseUrl}/api/saisie-workflows/notifications/lues`, { keys })
+        .pipe(catchError(() => of(null)))
+        .subscribe((res) => {
+          if (res === null) {
+            return;
+          }
+          const read = new Set(keys);
+          const entries = this.snapshot$.value.entries.map((e) =>
+            e.notifKey && read.has(e.notifKey) ? { ...e, lu: true } : e,
+          );
+          this.snapshot$.next({
+            ...this.snapshot$.value,
+            entries,
+            unread: entries.filter((e) => !e.lu).length,
+          });
+        });
+    });
+  }
+
   /** Alimente la cloche sans second appel HTTP (ex. après chargement du TDB). */
   applyFromDashboard(body: DashboardAlerts): void {
     this.snapshot$.next(this.buildSnapshot(body));
@@ -98,23 +139,33 @@ export class WorkflowNotificationCenterService {
     const entries: WorkflowNotificationEntry[] = [];
 
     for (const item of returns.items) {
-      entries.push(toEntry('return', item));
+      entries.push(toEntry(item));
     }
     for (const item of pending.items) {
       const params = workflowPendingValidateQueryParams(item);
       entries.push({
         kind: 'pending',
         title: workflowReturnItemTitle(item),
-        subtitle: 'En attente de votre validation',
+        subtitle: `${workflowReturnItemLabel(item)} · à valider`,
         listPath: listPathForWorkflowReturn(item.resourcePath),
         queryParams: params,
+        notifKey: item.notifKey ?? null,
+        lu: item.lu === true,
       });
     }
 
-    entries.sort((a, b) => a.title.localeCompare(b.title, 'fr'));
+    // Actions à faire d'abord (les informations en dernier), puis non lues, puis ordre alphabétique.
+    entries.sort(
+      (a, b) =>
+        Number(a.kind === 'info') - Number(b.kind === 'info') ||
+        Number(a.lu) - Number(b.lu) ||
+        a.title.localeCompare(b.title, 'fr'),
+    );
 
     return {
+      // Badge : fiches à valider + fiches à corriger soi-même (les retours informatifs sont exclus côté API).
       total: returns.total + pending.total,
+      unread: (returns.nonLus ?? returns.total) + (pending.nonLus ?? pending.total),
       returns,
       pending,
       entries: entries.slice(0, 12),
@@ -122,17 +173,24 @@ export class WorkflowNotificationCenterService {
   }
 }
 
-function toEntry(kind: 'return', item: WorkflowReturnAlertItem): WorkflowNotificationEntry {
+function toEntry(item: WorkflowReturnAlertItem): WorkflowNotificationEntry {
   const decide = item.decidePar?.trim();
-  const subtitle = decide
-    ? `Renvoyée — retour par ${decide}`
-    : 'Renvoyée pour correction';
+  const module = workflowReturnItemLabel(item);
+  const informatif = item.informatif === true;
+  const owner = item.proprietaire?.trim();
+  const subtitle = informatif
+    ? `${module} · Renvoyé au conseiller${owner ? ` ${owner}` : ''}${decide ? ` par ${decide}` : ''}`
+    : decide
+      ? `${module} · renvoyé par ${decide}`
+      : `${module} · renvoyé pour correction`;
   return {
-    kind,
+    kind: informatif ? 'info' : 'return',
     title: workflowReturnItemTitle(item),
     subtitle,
     listPath: listPathForWorkflowReturn(item.resourcePath),
     queryParams: workflowReturnCorrectQueryParams(item),
+    notifKey: item.notifKey ?? null,
+    lu: item.lu === true,
   };
 }
 
@@ -142,7 +200,9 @@ function normalizeAlert(raw: WorkflowReturnAlert | undefined): WorkflowReturnAle
   }
   const items = raw.items ?? [];
   return {
-    total: raw.total ?? items.length,
+    total: raw.total ?? items.filter((i) => i.informatif !== true).length,
+    nonLus: raw.nonLus,
+    informatifs: raw.informatifs ?? items.filter((i) => i.informatif === true).length,
     items,
   };
 }
@@ -150,6 +210,7 @@ function normalizeAlert(raw: WorkflowReturnAlert | undefined): WorkflowReturnAle
 function emptySnapshot(): WorkflowNotificationSnapshot {
   return {
     total: 0,
+    unread: 0,
     returns: EMPTY_ALERT,
     pending: EMPTY_ALERT,
     entries: [],

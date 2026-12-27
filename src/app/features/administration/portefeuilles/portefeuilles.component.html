@@ -1,0 +1,259 @@
+<div class="container-fluid">
+  <div class="d-sm-flex align-items-center justify-content-between mb-3">
+    <h1 class="h4 mb-0 text-gray-800">Portefeuilles conseillers</h1>
+    <app-mena-toolbar-btn
+      *ngIf="idIep != null"
+      variant="refresh"
+      [label]="loading ? 'Chargement…' : 'Rafraîchir'"
+      [loading]="loading"
+      [disabled]="loading || working"
+      (clicked)="reload()"
+    />
+  </div>
+
+  <p class="small text-muted mb-3">
+    Chaque conseiller gère les centres de son IEP qu’il a enregistrés, ainsi que les centres non attribués.
+    Lors d’un remplacement, transférez le portefeuille de l’ancien conseiller au nouveau : centres et saisies en cours
+    (brouillons, soumises, renvoyées) ; l’historique des saisies validées est conservé.
+  </p>
+
+  <div *ngIf="errorMessage" class="alert alert-danger py-2" id="pf-error">{{ errorMessage }}</div>
+  <div *ngIf="successMessage" class="alert alert-success py-2" id="pf-success">{{ successMessage }}</div>
+
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+      <div class="form-row">
+        <div class="form-group col-md-6 mb-0">
+          <label class="small text-muted" for="pf-iep">IEP</label>
+          <app-mena-searchable-select
+            id="pf-iep"
+            [options]="iepOptions"
+            [remoteSearch]="searchIeps"
+            [allowNull]="false"
+            placeholder="Rechercher une IEP…"
+            [selectedLabel]="iepLabel"
+            [ngModel]="idIep"
+            (ngModelChange)="selectIep($event)"
+          />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <app-mena-loading *ngIf="loading && !overview" />
+
+  <ng-container *ngIf="overview as o">
+    <div class="card border-0 shadow-sm mb-4" id="pf-overview">
+      <div class="card-header py-3 bg-white border-bottom-0">
+        <h6 class="m-0 font-weight-bold text-primary">Répartition des centres — {{ o.nomIep }}</h6>
+      </div>
+      <div class="card-body pt-0">
+        <div class="table-responsive">
+          <table class="table table-sm table-hover mb-0">
+            <thead>
+              <tr>
+                <th>Titulaire</th>
+                <th>Statut</th>
+                <th class="text-right">Centres</th>
+                <th *ngIf="canModify" class="text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-source="">
+                <td><strong>Centres non attribués</strong>
+                  <div class="small text-muted">Visibles par tous les conseillers de l’IEP jusqu’à attribution.</div>
+                </td>
+                <td>—</td>
+                <td class="text-right">{{ o.nonAttribues }}</td>
+                <td *ngIf="canModify" class="text-right">
+                  <button type="button" class="btn btn-sm btn-outline-primary" [disabled]="!o.nonAttribues || working"
+                    (click)="openTransfer(NON_ATTRIBUES)">Attribuer…</button>
+                </td>
+              </tr>
+              <tr *ngFor="let a of o.auteurs" [attr.data-source]="a.login">
+                <td>{{ a.libelle }}</td>
+                <td>
+                  <span *ngIf="a.actif === false" class="badge badge-secondary">Compte désactivé</span>
+                  <span *ngIf="a.actif !== false && a.conseillerDeLIep" class="badge badge-success">Conseiller de l’IEP</span>
+                  <span *ngIf="a.actif !== false && !a.conseillerDeLIep" class="badge badge-warning"
+                    title="Ces centres ne sont visibles par aucun conseiller : transférez-les.">Hors conseillers de l’IEP</span>
+                </td>
+                <td class="text-right">{{ a.nbCentres }}</td>
+                <td *ngIf="canModify" class="text-right">
+                  <button type="button" class="btn btn-sm btn-outline-primary" [disabled]="working"
+                    (click)="openTransfer(a.login)">Transférer…</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p *ngIf="!o.conseillers.length" class="small text-danger mt-2 mb-0">
+          Aucun conseiller actif dans cette IEP : créez-en un (Administration › Utilisateurs) avant toute attribution.
+        </p>
+      </div>
+    </div>
+
+    <div class="card border-left-primary shadow-sm mb-4" *ngIf="source != null" id="pf-transfer">
+      <div class="card-header py-3 bg-white d-flex justify-content-between align-items-center">
+        <h6 class="m-0 font-weight-bold text-primary">
+          {{ source === NON_ATTRIBUES ? 'Attribuer des centres non attribués' : 'Transférer le portefeuille de ' + sourceLibelle }}
+        </h6>
+        <button type="button" class="btn btn-sm btn-link" (click)="closeTransfer()" [disabled]="working">Fermer</button>
+      </div>
+      <div class="card-body">
+        <div class="form-row">
+          <div class="form-group col-md-6">
+            <label class="small text-muted" for="pf-cible">Nouveau conseiller titulaire <span class="text-danger">*</span></label>
+            <select id="pf-cible" class="form-control" [(ngModel)]="cible" (ngModelChange)="apercu = null" [disabled]="working">
+              <option [ngValue]="null">— Choisir un conseiller —</option>
+              <option *ngFor="let c of cibles" [ngValue]="c.login">{{ c.libelle }} · {{ c.nbCentres }} centre(s)</option>
+            </select>
+          </div>
+          <div class="form-group col-md-6">
+            <span class="small text-muted d-block mb-1">Centres concernés</span>
+            <div class="custom-control custom-radio custom-control-inline">
+              <input type="radio" id="pf-mode-tout" name="pf-mode" class="custom-control-input" value="tout"
+                [(ngModel)]="mode" (ngModelChange)="onModeChange()" [disabled]="working" />
+              <label class="custom-control-label" for="pf-mode-tout">Tous ({{ sourceTotal }})</label>
+            </div>
+            <div class="custom-control custom-radio custom-control-inline">
+              <input type="radio" id="pf-mode-selection" name="pf-mode" class="custom-control-input" value="selection"
+                [(ngModel)]="mode" (ngModelChange)="onModeChange()" [disabled]="working" />
+              <label class="custom-control-label" for="pf-mode-selection">Sélection ({{ selection.size }})</label>
+            </div>
+          </div>
+        </div>
+
+        <div *ngIf="mode === 'selection'" class="mb-3" id="pf-centres">
+          <div class="input-group input-group-sm mb-2" style="max-width: 420px">
+            <input class="form-control" id="pf-centres-q" placeholder="Rechercher (libellé, code, localité)…"
+              [(ngModel)]="centresQuery" (keyup.enter)="loadCentres(0)" />
+            <div class="input-group-append">
+              <button class="btn btn-outline-secondary" type="button" (click)="loadCentres(0)">Rechercher</button>
+            </div>
+          </div>
+          <div class="table-responsive" style="max-height: 360px; overflow-y: auto">
+            <table class="table table-sm mb-1">
+              <thead>
+                <tr>
+                  <th style="width: 2rem">
+                    <input type="checkbox" id="pf-page-all" [checked]="pageAllSelected"
+                      (change)="togglePage($any($event.target).checked)" title="Toute la page" />
+                  </th>
+                  <th>Centre</th>
+                  <th>Type</th>
+                  <th>Localité</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let c of centres" [attr.data-centre]="c.idCentre">
+                  <td><input type="checkbox" [checked]="selection.has(c.idCentre)"
+                      (change)="toggleCentre(c.idCentre, $any($event.target).checked)" /></td>
+                  <td>{{ c.libelle || c.codeCentre || ('Centre #' + c.idCentre) }}
+                    <span class="small text-muted" *ngIf="c.codeCentre">· {{ c.codeCentre }}</span></td>
+                  <td>{{ c.type }}</td>
+                  <td>{{ c.localite || '—' }}</td>
+                </tr>
+                <tr *ngIf="!centresLoading && !centres.length">
+                  <td colspan="4" class="text-muted small">Aucun centre.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <app-mena-pagination
+            id="pf-centres-pagination"
+            [page]="centresPage"
+            [size]="centresSize"
+            [sizeOptions]="[]"
+            [totalElements]="centresTotal"
+            unitLabel="centre(s)"
+            [disabled]="centresLoading"
+            (pageChange)="loadCentres($event)"
+          />
+        </div>
+
+        <div class="form-row">
+          <div class="form-group col-md-8">
+            <label class="small text-muted" for="pf-commentaire">Motif (optionnel)</label>
+            <input id="pf-commentaire" class="form-control" maxlength="500" [(ngModel)]="commentaire" [disabled]="working"
+              placeholder="ex : remplacement, mutation, répartition de la zone…" />
+          </div>
+          <div class="form-group col-md-4 d-flex align-items-end" *ngIf="source !== NON_ATTRIBUES && mode === 'tout' && canDeactivate">
+            <div class="custom-control custom-checkbox">
+              <input type="checkbox" class="custom-control-input" id="pf-desactiver" [(ngModel)]="desactiverSource"
+                (ngModelChange)="apercu = null" [disabled]="working" />
+              <label class="custom-control-label" for="pf-desactiver">Désactiver le compte de l’ancien titulaire</label>
+            </div>
+          </div>
+        </div>
+
+        <div *ngIf="apercu as a" class="alert alert-warning" id="pf-apercu">
+          <strong>À confirmer :</strong> {{ a.nbCentres }} centre(s) ({{ typesResume(a) }}) et {{ a.nbSaisies }} saisie(s)
+          en cours passeront de « {{ sourceLibelle }} » à « {{ cibleLibelle }} ».
+          <span *ngIf="a.centresRestantsSource > 0"> Il restera {{ a.centresRestantsSource }} centre(s) à l’ancien titulaire.</span>
+          <span *ngIf="desactiverSource && mode === 'tout'"> Son compte sera désactivé.</span>
+        </div>
+
+        <div>
+          <button *ngIf="!apercu" type="button" class="btn btn-primary" id="pf-preview" [disabled]="!canPreview" (click)="preview()">
+            {{ working ? 'Calcul…' : 'Aperçu du transfert' }}
+          </button>
+          <ng-container *ngIf="apercu">
+            <button type="button" class="btn btn-danger mr-2" id="pf-confirm" [disabled]="working" (click)="confirmTransfer()">
+              {{ working ? 'Transfert…' : 'Confirmer le transfert' }}
+            </button>
+            <button type="button" class="btn btn-outline-secondary" [disabled]="working" (click)="apercu = null">Modifier</button>
+          </ng-container>
+        </div>
+      </div>
+    </div>
+
+    <div class="card border-0 shadow-sm mb-4" id="pf-journal">
+      <div class="card-header py-3 bg-white border-bottom-0">
+        <h6 class="m-0 font-weight-bold text-primary">Journal des transferts</h6>
+      </div>
+      <div class="card-body pt-0">
+        <div class="table-responsive">
+          <table class="table table-sm mb-0">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>De</th>
+                <th>Vers</th>
+                <th class="text-right">Centres</th>
+                <th class="text-right">Saisies</th>
+                <th>Par</th>
+                <th>Motif</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let j of journal">
+                <td>{{ j.dateTransfert | date: 'dd/MM/yyyy HH:mm' }}</td>
+                <td>{{ j.sourceLibelle }}<span *ngIf="j.sourceDesactivee" class="badge badge-secondary ml-1">désactivé</span></td>
+                <td>{{ j.cibleLibelle }}</td>
+                <td class="text-right">{{ j.nbCentres }}</td>
+                <td class="text-right">{{ j.nbSaisies }}</td>
+                <td>{{ j.effectueParLibelle }}</td>
+                <td>{{ j.commentaire || '—' }}</td>
+              </tr>
+              <tr *ngIf="!journal.length">
+                <td colspan="7" class="text-muted small">Aucun transfert pour cette IEP.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <app-mena-pagination
+          id="pf-journal-pagination"
+          [page]="journalPage"
+          [size]="journalSize"
+          [sizeOptions]="[10, 20, 50]"
+          [totalElements]="journalTotal"
+          unitLabel="transfert(s)"
+          [disabled]="journalLoading"
+          (pageChange)="loadJournal($event)"
+          (sizeChange)="onJournalSizeChange($event)"
+        />
+      </div>
+    </div>
+  </ng-container>
+</div>

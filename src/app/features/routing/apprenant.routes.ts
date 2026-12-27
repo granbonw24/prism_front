@@ -4,7 +4,6 @@ import { withMenuPermission } from '@core/routing/route-permissions';
 import { ApprenantImportPageComponent } from '@features/apprenant/apprenant-import-page.component';
 import { EffectifAbandonUnifieComponent } from '@features/apprenant/effectif/effectif-abandon-unifie.component';
 import { EffectifCentreUnifieComponent } from '@features/apprenant/effectif/effectif-centre-unifie.component';
-import { EffectifCentresPromusCpPageComponent } from '@features/apprenant/effectif/effectif-centres-promus-cp-page.component';
 import { EffectifHandicapUnifieComponent } from '@features/apprenant/effectif/effectif-handicap-unifie.component';
 import { EffectifIntegrationUnifieComponent } from '@features/apprenant/effectif/effectif-integration-unifie.component';
 import { EffectifPassageAlphaPageComponent } from '@features/apprenant/effectif/effectif-passage-alpha-page.component';
@@ -30,13 +29,8 @@ export const apprenantFeatureRoutes: Routes = [
     { path: 'apprenant/handicap', component: EffectifHandicapUnifieComponent },
     MENU_FEATURES.APPRENANT_HANDICAP,
   ),
-  withMenuPermission(
-    {
-      path: 'apprenant/centres-promus',
-      component: EffectifCentresPromusCpPageComponent,
-    },
-    MENU_FEATURES.APPRENANT_CENTRES_PROMUS,
-  ),
+  /** Ancienne adresse : la rubrique est désormais dans le menu Centres. */
+  { path: 'apprenant/centres-promus', redirectTo: 'centres/cp-promus', pathMatch: 'full' },
   withMenuPermission(
     {
       path: 'apprenant/reverse-formel-sie',

@@ -34,12 +34,12 @@
           <input class="form-control form-control-sm" [(ngModel)]="listFilter.codePromoteur" [disabled]="loading" (ngModelChange)="onListTextFilterChange()" (keyup.enter)="applyListFilters()" />
         </div>
         <div class="form-group col-md-4 col-lg-3 mb-2 mb-md-0">
-          <label class="small text-muted mb-0">Nom promoteur</label>
-          <input class="form-control form-control-sm" [(ngModel)]="listFilter.libellePromoteur" [disabled]="loading" (ngModelChange)="onListTextFilterChange()" (keyup.enter)="applyListFilters()" />
+          <label class="small text-muted mb-0" for="promoteurNom">Nom</label>
+          <input id="promoteurNom" class="form-control form-control-sm" [(ngModel)]="listFilter.libellePromoteur" placeholder="Nom, prénom ou organisme" [disabled]="loading" (ngModelChange)="onListTextFilterChange()" (keyup.enter)="applyListFilters()" />
         </div>
         <div class="form-group col-md-12 col-lg-5 mb-2 mb-md-0">
-          <label class="small text-muted mb-0">Texte libre</label>
-          <input class="form-control form-control-sm" [(ngModel)]="listFilter.q" placeholder="Code, libellé…" [disabled]="loading" (ngModelChange)="onListTextFilterChange()" (keyup.enter)="applyListFilters()" />
+          <label class="small text-muted mb-0" for="promoteurQ">Texte libre</label>
+          <input id="promoteurQ" class="form-control form-control-sm" [(ngModel)]="listFilter.q" placeholder="Code, nom, organisme, téléphone, e-mail…" [disabled]="loading" (ngModelChange)="onListTextFilterChange()" (keyup.enter)="applyListFilters()" />
         </div>
       </div>
       <div class="d-flex flex-wrap align-items-center mt-2" style="gap: 0.5rem">

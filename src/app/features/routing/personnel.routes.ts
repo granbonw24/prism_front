@@ -9,10 +9,12 @@ export const personnelFeatureRoutes: Routes = [
   withMenuPermission(
     { path: 'personnel/nouveau', component: PersonnelFormComponent, data: { mode: 'create' } },
     MENU_FEATURES.PERSONNEL,
+    'CREER',
   ),
   withMenuPermission(
     { path: 'personnel/:id/modifier', component: PersonnelFormComponent, data: { mode: 'edit' } },
     MENU_FEATURES.PERSONNEL,
+    'MODIFIER',
   ),
   { path: 'administration/personnel', redirectTo: 'personnel', pathMatch: 'full' },
 ];

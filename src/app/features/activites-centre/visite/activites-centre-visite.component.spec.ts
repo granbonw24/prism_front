@@ -41,7 +41,7 @@ describe('ActivitesCentreVisiteComponent', () => {
       imports: [ActivitesCentreVisiteComponent, HttpClientTestingModule],
       providers: [
         { provide: API_BASE_URL, useValue: 'http://api.test' },
-        { provide: AuthService, useValue: { hasPermission: () => true, hasAnyPermission: () => true } },
+        { provide: AuthService, useValue: { hasPermission: () => true, hasAnyPermission: () => true, hasRole: () => false, hasAnyRole: () => false } },
         {
           provide: ActivatedRoute,
           useValue: {
@@ -233,7 +233,7 @@ describe('ActivitesCentreVisiteComponent', () => {
     component.askValidation(component.rows[0]);
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent).toContain('Avez verifié les documents physique rattachés a cette valiation ?');
+    expect(fixture.nativeElement.textContent).toContain('Avez-vous vérifié les documents physiques rattachés à cette validation ?');
     http.expectNone('http://api.test/api/suivi-iepp/7/valider');
 
     component.validationConfirmed();

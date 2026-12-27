@@ -1,4 +1,5 @@
 @import './styles/mena-responsive.css';
+@import './styles/mena-stack-tables.css';
 
 /* Thème PRISM : orange dominant, vert très léger et blanc (inspiration CI) */
 :root {
@@ -544,7 +545,8 @@ body:has(#wrapper.mena-layout-wrapper) {
   background: linear-gradient(
     135deg,
     var(--mena-orange-700) 0%,
-    var(--mena-orange-500) 100%
+    /* --mena-orange-500 n'existe pas : le dégradé était invalide (texte blanc sur fond transparent). */
+    var(--mena-orange-400) 100%
   ) !important;
   color: #fff !important;
   font-weight: 600;
@@ -569,7 +571,10 @@ body:has(#wrapper.mena-layout-wrapper) {
   font-weight: 600;
   font-size: 0.8rem;
   border-color: var(--mena-card-border) !important;
-  white-space: nowrap;
+  /* Intitulés sur plusieurs lignes : évite des colonnes inutilement larges (pas de défilement horizontal). */
+  white-space: normal;
+  vertical-align: bottom;
+  line-height: 1.25;
 }
 
 .mena-table td {
@@ -1031,4 +1036,19 @@ body:has(#wrapper.mena-layout-wrapper) {
     min-width: var(--mena-sidebar-collapsed-width);
     max-width: var(--mena-sidebar-collapsed-width);
   }
+}
+
+/* Ligne ciblée par un lien d'alerte (cloche, tableau de bord). */
+tr.mena-row-highlight > td {
+  background-color: #fff4e5 !important;
+}
+tr.mena-row-highlight > td:first-child {
+  box-shadow: inset 4px 0 0 var(--mena-orange-700);
+}
+
+/* Formulaire en mode modification : cadre orange pour le distinguer de l'ajout. */
+.mena-edit-form-active {
+  background-color: #fff8ef;
+  border-color: var(--mena-orange-700) !important;
+  box-shadow: 0 0 0 2px rgba(214, 111, 30, 0.15);
 }

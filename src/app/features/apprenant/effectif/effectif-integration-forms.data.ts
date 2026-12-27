@@ -5,6 +5,7 @@ import {
   FK_ANNEE_SCOLAIRE,
   FK_CENTRE_CEC,
   FK_CENTRE_CP,
+  FK_CENTRE_SIE,
   FK_NIVEAU_CP,
   FK_NIVEAU_SIE,
 } from './effectif-satellite-forms.data';
@@ -217,11 +218,12 @@ export const EFFECTIF_PROMU_CEC_CREATE_FIELDS: ReferentielFormField[] = [
   numLegacyTotal('effectifPromuCecNiveauCec'),
 ];
 
-/** Reverse formel SIE — pas de centre — `/api/effectif-reverse-formel-sie` */
+/** Reverse formel SIE — centre SIE — `/api/effectif-reverse-formel-sie` */
 export const EFFECTIF_REVERSE_FORMEL_SIE_CREATE_FIELDS: ReferentielFormField[] = [
   FK_NIVEAU_SIE,
   FK_PERIODE_ACTIVITE,
   FK_ANNEE_SCOLAIRE,
+  FK_CENTRE_SIE,
   num('effectifReverseFormelSie3IvoirienH', 'Reverse formel SIE — 3 Ivoirien H'),
   num('effectifReverseFormelSie3IvoirienF', 'Reverse formel SIE — 3 Ivoirien F'),
   num('effectifReverseFormelSie3HandicapH', 'Reverse formel SIE — 3 Handicap H'),

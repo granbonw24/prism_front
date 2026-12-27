@@ -104,3 +104,59 @@ describe('effectifCoherenceViolations', () => {
     expect(messages).toEqual([]);
   });
 });
+
+describe('effectifCoherenceViolations — CEPE CEC (retours de tests)', () => {
+  const valid = (): Record<string, number> => ({
+    effectifCepeCecNiveauH: 10,
+    effectifCepeCecNiveauF: 8,
+    effectifCepeCandidatFilleCec: 8,
+    effectifCepeCandidatGarconCec: 10,
+    effectifCepeCandidatIvoirienCec: 15,
+    effectifCepeCandidatHandicapFilleCec: 2,
+    effectifCepeCandidatHandicapGarconCec: 1,
+    effectifCepeAdmisFilleCec: 6,
+    effectifCepeAdmisGarconCec: 7,
+    effectifCepeAdmisIvoirienCec: 12,
+    effectifCepeAdmisHandicapFilleCec: 1,
+    effectifCepeAdmisHandicapGarconCec: 1,
+  });
+
+  it('accepte une saisie cohérente', () => {
+    expect(effectifCoherenceViolations(valid(), EFFECTIF_CEPE_CEC_CREATE_FIELDS)).toEqual([]);
+  });
+
+  it('refuse admises > candidates', () => {
+    const v = { ...valid(), effectifCepeAdmisFilleCec: 9 };
+    expect(effectifCoherenceViolations(v, EFFECTIF_CEPE_CEC_CREATE_FIELDS).join(' ')).toContain('ne peut pas dépasser');
+  });
+
+  it('refuse admis handicap > candidats handicap', () => {
+    const v = { ...valid(), effectifCepeAdmisHandicapGarconCec: 2 };
+    expect(effectifCoherenceViolations(v, EFFECTIF_CEPE_CEC_CREATE_FIELDS).length).toBeGreaterThan(0);
+  });
+
+  it('refuse candidats ivoiriens > garçons + filles', () => {
+    const v = { ...valid(), effectifCepeCandidatIvoirienCec: 19 };
+    expect(effectifCoherenceViolations(v, EFFECTIF_CEPE_CEC_CREATE_FIELDS).join(' ')).toContain('(18)');
+  });
+});
+
+describe('effectifCoherenceViolations — Moins de 6 ans (CEC)', () => {
+  const fields = [
+    { key: 'effectifCecNiveauH', label: 'Total H' },
+    { key: 'effectifCecNiveauF', label: 'Total F' },
+    { key: 'effectifCecMoinsDe6H', label: 'Moins de 6 ans H' },
+    { key: 'effectifCecMoinsDe6IvoirienH', label: 'Moins de 6 ans Ivoirien H' },
+    { key: 'effectifCecMoins3H', label: 'Moins 3 H' },
+    { key: 'effectifCec35H', label: '3-5 H' },
+    { key: 'effectifCec68H', label: '6-8 H' },
+  ];
+  it('plafonne au total du genre (pas aux tranches non encore saisies)', () => {
+    const v = { effectifCecNiveauH: 5, effectifCecMoinsDe6H: 1, effectifCecMoins3H: 0, effectifCec35H: 0, effectifCec68H: 0 };
+    expect(effectifCoherenceViolations(v, fields).join(' ')).not.toContain('Moins de 6 ans H (1) dépasse');
+  });
+  it('refuse toujours un dépassement du total', () => {
+    const v = { effectifCecNiveauH: 5, effectifCecMoinsDe6H: 6 };
+    expect(effectifCoherenceViolations(v, fields).join(' ')).toContain('Moins de 6 ans H (6) dépasse le plafond (5)');
+  });
+});
